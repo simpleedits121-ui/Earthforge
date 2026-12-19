@@ -169,7 +169,7 @@ func carve_cave(world_position: Vector3, radius: float = 2.0) -> int:
 	var changed := field.carve_sphere(local, radius)
 	if changed > 0:
 		if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):
-			_cave_chunks[key].rebuild(field)
+			_assembly_budget.enqueue(String(_regions[key].name), "cave_mesh", Callable(_cave_chunks[key], "rebuild").bind(field))
 		_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
 		_delta_store.save_region(key)
 	return changed
