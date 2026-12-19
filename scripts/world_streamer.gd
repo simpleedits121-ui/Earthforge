@@ -149,6 +149,7 @@ func _start_next_job() -> void:
 			return
 		push_warning("EARTHFORGE: unable to start terrain worker (%s)" % error_string(error))
 		_worker = null
+		_worker_rebuild = false
 		budget -= 1
 
 func _refresh(center: Vector2i) -> void:
