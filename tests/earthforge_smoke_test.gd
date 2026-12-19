@@ -28,7 +28,7 @@ func _run() -> void:
 	# Every generated index must still address an emitted vertex.
 	var water_region := EarthforgeTerrainRegion.new()
 	water_region.region_size = 16.0
-	water_region.coord = Vector2i(-1, 0)
+	water_region.coord = Vector2i(-2, 0)
 	water_region._build_water()
 	if water_region.get_child_count() == 0:
 		failures += _fail("partial river intersection produced no water mesh")
