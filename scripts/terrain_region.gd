@@ -106,12 +106,13 @@ func _build_props() -> void:
 	trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
 	trunk_mm.mesh = trunk_mesh
 	trunk_mm.instance_count = TREE_COUNT
-	rng.seed = hash(Vector3i(coord.x, coord.y, world_seed + 17))
+	rng.seed = hash(Vector3i(coord.x, coord.y, world_seed))
 	for i in range(TREE_COUNT):
 		var x := rng.randf_range(3.0, region_size - 3.0)
 		var z := rng.randf_range(3.0, region_size - 3.0)
+		var s := rng.randf_range(0.75, 1.3)
 		var y := height_at(float(coord.x) * region_size + x, float(coord.y) * region_size + z)
-		trunk_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x, y + 1.6, z)))
+		trunk_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(x, y + 1.6, z)))
 	trunks.multimesh = trunk_mm
 	trunks.material_override = trunk_mat
 	add_child(trunks)
