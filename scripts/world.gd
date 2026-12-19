@@ -138,6 +138,9 @@ func _build_environment() -> void:
 	env.ambient_light_energy = 0.65
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.58, 0.68, 0.72)
+	env.fog_density = 0.0025
 	env.ssr_enabled = false
 	env.ssil_enabled = false
 	world_env.environment = env
@@ -169,6 +172,14 @@ func _build_terrain() -> void:
 			var p_back := Vector3(px, _height(px, pz + 0.3), pz + 0.3)
 			var n := (p_back - p).cross(p_right - p).normalized()
 			st.set_normal(n)
+			var elevation_color := Color(0.20, 0.31, 0.16)
+			if p.y > 7.0:
+				elevation_color = Color(0.34, 0.36, 0.29)
+			elif p.y > 3.5:
+				elevation_color = Color(0.27, 0.34, 0.20)
+			if n.y < 0.78:
+				elevation_color = elevation_color.lerp(Color(0.38, 0.37, 0.32), 0.42)
+			st.set_color(elevation_color)
 			st.set_uv(Vector2(float(x) / GRID * 12.0, float(z) / GRID * 12.0))
 			st.add_vertex(p)
 	for z in range(GRID):
@@ -184,7 +195,8 @@ func _build_terrain() -> void:
 	var terrain := MeshInstance3D.new()
 	terrain.mesh = mesh
 	terrain_material = StandardMaterial3D.new()
-	terrain_material.albedo_color = Color(0.25, 0.34, 0.19)
+	terrain_material.albedo_color = Color.WHITE
+	terrain_material.vertex_color_use_as_albedo = true
 	terrain_material.roughness = 1.0
 	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	terrain.material_override = terrain_material
