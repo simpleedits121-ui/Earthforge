@@ -28,6 +28,7 @@ var rng := RandomNumberGenerator.new()
 var performance_governor: EarthforgePerformanceGovernor
 var performance_label: Label
 var quality_shadow_enabled := true
+var world_streamer: EarthforgeWorldStreamer
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -128,13 +129,13 @@ func _bind_key(action: String, key: Key) -> void:
 
 
 func _build_streaming_world() -> void:
-	var streamer := EarthforgeWorldStreamer.new()
-	streamer.name = "WorldStreamer"
-	streamer.region_size = 64.0
-	streamer.active_radius = 1
-	streamer.generation_budget = 1
-	streamer.configure(481516)
-	add_child(streamer)
+	world_streamer = EarthforgeWorldStreamer.new()
+	world_streamer.name = "WorldStreamer"
+	world_streamer.region_size = 64.0
+	world_streamer.active_radius = 1
+	world_streamer.generation_budget = 1
+	world_streamer.configure(481516)
+	add_child(world_streamer)
 
 func _build_performance_governor() -> void:
 	performance_governor = EarthforgePerformanceGovernor.new()
@@ -147,7 +148,9 @@ func _apply_quality_tier(tier: int, _label: String) -> void:
 		return
 	quality_shadow_enabled = tier >= 1
 	sun.shadow_enabled = quality_shadow_enabled
-	sun.directional_shadow_max_distance = [24.0, 42.0, 65.0][tier]
+	sun.directional_shadow_max_distance = [22.0, 42.0, 65.0][tier]
+	if is_instance_valid(world_streamer):
+		world_streamer.set_quality_tier(tier)
 
 func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
