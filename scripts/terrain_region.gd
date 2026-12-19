@@ -9,6 +9,51 @@ var region_size := 64.0
 var world_seed := 481516
 var coord := Vector2i.ZERO
 
+static func _hash_noise_seed(x: float, z: float, seed_value: int, salt: float) -> float:
+	var v := sin((x + float(seed_value % 997)) * 0.071 + salt) * cos((z - float(seed_value % 613)) * 0.063 - salt * 0.7)
+	var r := sin((x + z) * 0.019 + salt * 2.1)
+	return v * 0.68 + r * 0.32
+
+static func _height_seed(x: float, z: float, seed_value: int) -> float:
+	var broad := sin(x * 0.021 + float(seed_value % 31)) * 4.2 + cos(z * 0.026) * 3.6
+	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
+	var detail := _hash_noise_seed(x, z, seed_value, 1.7) * 1.05
+	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
+	return broad + ridge + detail - valley
+
+# Worker-thread safe: only deterministic numeric/packed-array work. No Nodes or RenderingServer calls.
+static func generate_surface_data(size: float, seed_value: int, region_coord: Vector2i) -> Dictionary:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var step := size / float(GRID)
+	for z in range(GRID + 1):
+		for x in range(GRID + 1):
+			var wx := float(region_coord.x) * size + float(x) * step
+			var wz := float(region_coord.y) * size + float(z) * step
+			var h := _height_seed(wx, wz, seed_value)
+			var hx := _height_seed(wx + 0.2, wz, seed_value)
+			var hz := _height_seed(wx, wz + 0.2, seed_value)
+			vertices.append(Vector3(float(x) * step, h, float(z) * step))
+			normals.append(Vector3(-(hx - h) / 0.2, 1.0, -(hz - h) / 0.2).normalized())
+			var color := Color(0.19, 0.30, 0.16)
+			if h > 8.0:
+				color = Color(0.39, 0.39, 0.34)
+			elif h > 4.0:
+				color = Color(0.28, 0.35, 0.20)
+			colors.append(color)
+			uvs.append(Vector2(float(x) / GRID * 8.0, float(z) / GRID * 8.0))
+	for z in range(GRID):
+		for x in range(GRID):
+			var a := z * (GRID + 1) + x
+			var b := a + 1
+			var c := a + GRID + 1
+			var d := c + 1
+			indices.append_array(PackedInt32Array([a, c, b, b, c, d]))
+	return {"vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs, "indices": indices}
+
 func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
 	region_size = size
 	world_seed = seed_value
@@ -18,48 +63,20 @@ func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
 	_build_water()
 	_build_props()
 
-func _hash_noise(x: float, z: float, salt: float) -> float:
-	var v := sin((x + float(world_seed % 997)) * 0.071 + salt) * cos((z - float(world_seed % 613)) * 0.063 - salt * 0.7)
-	var r := sin((x + z) * 0.019 + salt * 2.1)
-	return v * 0.68 + r * 0.32
-
-func height_at(x: float, z: float) -> float:
-	var broad := sin(x * 0.021 + float(world_seed % 31)) * 4.2 + cos(z * 0.026) * 3.6
-	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
-	var detail := _hash_noise(x, z, 1.7) * 1.05
-	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
-	return broad + ridge + detail - valley
-
-func _build_surface() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var step := region_size / float(GRID)
-	for z in range(GRID + 1):
-		for x in range(GRID + 1):
-			var wx := float(coord.x) * region_size + float(x) * step
-			var wz := float(coord.y) * region_size + float(z) * step
-			var p := Vector3(float(x) * step, height_at(wx, wz), float(z) * step)
-			var px := Vector3(p.x + 0.2, height_at(wx + 0.2, wz), p.z)
-			var pz := Vector3(p.x, height_at(wx, wz + 0.2), p.z + 0.2)
-			st.set_normal((pz - p).cross(px - p).normalized())
-			var color := Color(0.19, 0.30, 0.16)
-			if p.y > 8.0:
-				color = Color(0.39, 0.39, 0.34)
-			elif p.y > 4.0:
-				color = Color(0.28, 0.35, 0.20)
-			st.set_color(color)
-			st.set_uv(Vector2(float(x) / GRID * 8.0, float(z) / GRID * 8.0))
-			st.add_vertex(p)
-	for z in range(GRID):
-		for x in range(GRID):
-			var a := z * (GRID + 1) + x
-			var b := a + 1
-			var c := a + GRID + 1
-			var d := c + 1
-			st.add_index(a); st.add_index(c); st.add_index(b)
-			st.add_index(b); st.add_index(c); st.add_index(d)
-	st.generate_normals()
-	var mesh := st.commit()
+func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2i, data: Dictionary) -> void:
+	region_size = size
+	world_seed = seed_value
+	coord = region_coord
+	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = data["vertices"]
+	arrays[Mesh.ARRAY_NORMAL] = data["normals"]
+	arrays[Mesh.ARRAY_COLOR] = data["colors"]
+	arrays[Mesh.ARRAY_TEX_UV] = data["uvs"]
+	arrays[Mesh.ARRAY_INDEX] = data["indices"]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var surface := MeshInstance3D.new()
 	surface.mesh = mesh
 	var material := StandardMaterial3D.new()
@@ -73,6 +90,14 @@ func _build_surface() -> void:
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
 	add_child(body)
+	_build_water()
+	_build_props()
+
+func _hash_noise(x: float, z: float, salt: float) -> float:
+	return _hash_noise_seed(x, z, world_seed, salt)
+
+func height_at(x: float, z: float) -> float:
+	return _height_seed(x, z, world_seed)
 
 func _build_water() -> void:
 	# A continuous river corridor follows the low valley through streamed tiles.
