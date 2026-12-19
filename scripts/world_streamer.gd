@@ -19,6 +19,7 @@ var _worker_lod := 0
 var _assembly_budget: EarthforgeAssemblyBudget
 var _delta_store: EarthforgeRegionDeltaStore
 var _density_fields: Dictionary = {}
+var _cave_chunks: Dictionary = {}
 var _worker_running := false
 
 signal region_entered(region: Vector2i)
@@ -85,10 +86,16 @@ func _poll_worker() -> void:
 	add_child(region)
 	_regions[_worker_key] = region
 	var density := EarthforgeDensityField.new()
-	density.configure(_seed, Vector3(float(_worker_key.x) * region_size, -48.0, float(_worker_key.y) * region_size))
+	density.configure(_seed, Vector3(float(_worker_key.x) * region_size, -48.0, float(_worker_key.y) * region_size), Vector3i(32, 24, 32))
 	var saved_delta := _delta_store.get_delta(_worker_key)
 	density.import_deltas(saved_delta.get("caves", {}).get("cells", {}))
 	_density_fields[_worker_key] = density
+	var cave := EarthforgeCaveChunk.new()
+	cave.name = "Cave_%d_%d" % [_worker_key.x, _worker_key.y]
+	cave.position = Vector3.ZERO
+	cave.rebuild(density)
+	region.add_child(cave)
+	_cave_chunks[_worker_key] = cave
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
 
@@ -140,6 +147,7 @@ func _refresh(center: Vector2i) -> void:
 				_delta_store.mark_dirty(key, "caves", "cells", _density_fields[key].export_deltas())
 				_delta_store.save_region(key)
 				_density_fields.erase(key)
+			_cave_chunks.erase(key)
 			_assembly_budget.cancel_owner(String(node.name))
 			if is_instance_valid(node):
 				node.queue_free()
@@ -160,6 +168,8 @@ func carve_cave(world_position: Vector3, radius: float = 2.0) -> int:
 	var local := world_position - Vector3(float(key.x) * region_size, -48.0, float(key.y) * region_size)
 	var changed := field.carve_sphere(local, radius)
 	if changed > 0:
+		if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):
+			_cave_chunks[key].rebuild(field)
 		_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
 		_delta_store.save_region(key)
 	return changed
