@@ -2,40 +2,40 @@
 
 Android-first procedural open-world survival game development project.
 
-## Playable prototype: World Slice 0.4
+## World Slice 0.5 — streaming and underground foundations
 
-The Godot project boots into a deterministic region-streaming surface prototype:
-- `project.godot` and `scenes/main.tscn` — mobile-renderer project and entry scene.
-- `scripts/world.gd` — first-person controller, touch look/movement, survival HUD, day/night lighting, and adaptive shadow tier.
-- `scripts/world_streamer.gd` — camera-centred region window, unload distance, stale-result rejection, and a single background terrain-data worker.
-- `scripts/terrain_region.gd` — seeded terrain tiles, per-tile collision, valley river ribbon, and deterministic foliage/rocks using MultiMesh instancing.
-- `scripts/performance_governor.gd` — FPS sampling with hysteresis for shadow-quality changes.
+The Godot project includes:
+- Deterministic terrain surface data generated on one worker thread.
+- Four distance-selected terrain grid levels (48, 24, 12, 6) with vertical edge skirts to reduce visible LOD cracks.
+- Main-thread terrain mesh and collision creation, with water and vegetation moved into a queued secondary assembly step.
+- A frame-budget queue that limits secondary assembly to one step per frame and tracks its execution time.
+- A deterministic underground signed-density field with a connected tunnel corridor and editable spherical carve operations.
+- Versioned region delta storage for terrain, structures and cave-cell changes; cave deltas are loaded and saved as regions stream.
+- Adaptive LOW/BALANCED/HIGH settings that adjust shadow distance, active region radius and assembly budget.
+- Existing first-person movement, touch controls, survival HUD, day/night lighting and FPS quality governor.
 
-Region size is 64 metres by default. A 3×3 active window is requested around the player. Terrain vertex positions, normals, colors, UVs, and indices are calculated on one worker thread. Godot mesh resources, collision shapes, water, and props are created on the main thread. Only one terrain-data job runs at a time, keeping worker concurrency bounded.
+## Important implementation boundaries
+
+This is a substantial foundation, not a completed voxel-cave system:
+- LOD currently selects grid resolution per region and adds edge skirts. It does not yet implement neighbour-aware transition stitching or continuous LOD morphing. Collision currently uses the same surface mesh as rendering.
+- The assembly queue budgets secondary water/prop creation as a single step; it does not yet split mesh upload or collision cooking into smaller slices. A single expensive step can still exceed its time budget.
+- The density field and carve/persistence APIs are implemented, but there is not yet a marching-cubes/tetrahedra extractor, visible underground cave mesh, mining tool, or terrain-edit visual rebuild.
+- Region delta storage supports terrain/structure/cave categories, but terrain and structure editing gameplay is not yet wired to it.
+- The performance governor is FPS-based, not thermal-aware. Quality settings are conservative presets, not a measured hardware calibration.
 
 ## Open on Android
 1. Install/open Godot 4.7.2 Android Editor.
-2. Clone/download this repository to local storage and import it as a Godot project.
+2. Clone/download this repository and import it as a Godot project.
 3. Open `project.godot` and run the main scene.
-4. Left-side touch drag moves; right-side drag looks; on-screen buttons jump, forage, and drink. Keyboard WASD/arrows and Space are mapped.
+4. Left-side touch drag moves; right-side drag looks; on-screen buttons jump, forage and drink.
 
-## Engineering status and limitations
+## Validation status
 
-**Implemented in source:** deterministic surface-data generation on a worker thread; main-thread region mesh/collision assembly; camera-centred region activation/unloading; stale worker-result rejection; per-region collision; MultiMesh foliage/rocks; continuous valley water ribbon; player spawn height matched to terrain; and an FPS-based shadow-quality governor.
-
-**Still needed:** multi-resolution LOD and seam stitching, asynchronous prop/water/collision preparation or further main-thread budgeting, region pooling, persistent terrain/structure edits wired into the streamer, true 3D density/SDF caves and digging, inventory/crafting, wildlife AI, climate/weather simulation, and a balanced survival model connected to the environment.
-
-The worker moves terrain sampling and array construction off the main thread, but mesh upload, collision creation, water, and prop creation remain on the main thread and can still cause frame spikes. The performance governor currently changes shadow quality only; it is not thermal-aware. The 60 FPS target must be verified on the Moto G96 with frame-time and thermal measurements; it is not claimed as achieved. Godot runtime parsing and on-device testing have not yet been performed in this workflow.
+Source changes are committed, but a Godot parser/import run and Moto G96 device test have not yet been performed. The 60 FPS target is not claimed as achieved. Validate parser output, region boundaries, collision and thread lifecycle before treating this slice as runtime-ready.
 
 ## Long-term direction
 - Large continuous streamed world with persistent region changes.
-- Hybrid terrain: heightfield surface plus 3D density/SDF underground.
+- Hybrid heightfield surface plus 3D density/SDF underground.
 - Survival and separate creative modes.
-- Rich biomes, climate, water, vegetation, wildlife, structures, and engineering.
-- Mobile-first performance, with 60 FPS as a measured target rather than a guarantee.
-
-## Technology policy
-Godot is the current visual/playable prototype environment. Rust is reserved for future performance-critical native systems where profiling proves it is useful. No Dust-language dependency is introduced: the name refers to multiple unrelated projects, and none is currently a safer foundation than the established toolchain.
-
-## Development constraints
-Android-first, free tooling, no required PC or paid cloud compute. Validate performance on the target phone before increasing world density or visual complexity.
+- Rich biomes, climate, water, vegetation, wildlife, structures and engineering.
+- Android-first, free tooling and measured mobile performance.
