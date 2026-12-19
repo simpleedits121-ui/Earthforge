@@ -61,4 +61,8 @@ func _cell_key(cell: Vector3i) -> String:
 func _surface_height(x: float, z: float) -> float:
 	var broad := sin(x * 0.021 + float(world_seed % 31)) * 4.2 + cos(z * 0.026) * 3.6
 	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
-	return broad + ridge
+	var v := sin((x + float(world_seed % 997)) * 0.071 + 1.7) * cos((z - float(world_seed % 613)) * 0.063 - 1.19)
+	var r := sin((x + z) * 0.019 + 3.57)
+	var detail := (v * 0.68 + r * 0.32) * 1.05
+	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
+	return broad + ridge + detail - valley
