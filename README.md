@@ -2,7 +2,7 @@
 
 Android-first procedural open-world survival game development project.
 
-## World Slice 0.6 — visible cave extraction
+## World Slice 0.7 — cave sampling and extraction pass
 
 The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
@@ -10,11 +10,12 @@ The current Godot source contains:
 - Main-thread terrain mesh/collision creation and a queued secondary assembly path.
 - Frame-budgeted water/foliage and cave-mesh jobs (one queued step per frame).
 - A deterministic signed-density underground field with a tunnel corridor and spherical carve edits.
-- Marching-tetrahedra extraction for visible underground surfaces, with generated collision.
-- A prototype DIG action that edits the loaded region's density field and rebuilds its cave mesh.
+- Sparse 2 m cave edits expanded during density sampling so the 4 m extraction grid can detect edits between its sample points.
+- Marching-tetrahedra extraction with a cached density lattice: each grid vertex is sampled once instead of being repeatedly sampled by adjacent cubes.
+- Generated cave collision and a prototype DIG action.
 - Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
-- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, cave carving, cave mesh creation and JSON-backed cave-delta persistence round trips.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, coarse-grid cave-edit visibility, cave mesh creation and JSON-backed cave-delta persistence round trips.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
@@ -25,14 +26,14 @@ The current Godot source contains:
 
 ## Honest technical boundaries
 - LOD uses distance-selected grids and skirts, not full neighbour-aware transition stitching or morphing. Shared terrain heights are deterministic; the test script checks matching samples along a shared edge.
-- The cave extractor uses a coarse 4 m sampling step and marching tetrahedra. It is a prototype visual/collision path, not a production voxel engine. Rebuilding a cave mesh is still one indivisible main-thread job and may exceed the assembly budget.
-- DIG edits underground density and rebuilds the cave surface, but does not yet remove the surface terrain above the cave or provide a full mining/building toolset.
+- Cave extraction remains a coarse 4 m marching-tetrahedra prototype. Caching reduces duplicate field sampling, but the complete rebuild and collision creation still run as one main-thread job and may exceed the assembly budget.
+- DIG edits underground density, but does not yet remove surface terrain above the cave or provide a full mining/building toolset.
 - Region delta storage persists cave edits. Terrain deformation and structure placement are not yet wired to gameplay.
 - Quality scaling is FPS-driven and not thermal-aware. 60 FPS remains a target, not a measured claim.
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
 ## Next engineering targets
-Neighbour-aware LOD stitching, surface terrain edits and surface collision rebuild, smaller cave extraction jobs or worker-thread data extraction, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
+Worker-thread cave data extraction with main-thread mesh commit, neighbour-aware LOD stitching, surface terrain edits and collision rebuild, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.
