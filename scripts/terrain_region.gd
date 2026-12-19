@@ -69,7 +69,7 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	region_size = size
 	world_seed = seed_value
 	coord = region_coord
-	lod_level = clampi(lod_level, 0, 3)
+	self.lod_level = clampi(lod_level, 0, 3)
 	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
