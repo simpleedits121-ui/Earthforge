@@ -18,9 +18,13 @@ func _process(_delta: float) -> void:
 	var data: Dictionary = _worker.wait_to_finish()
 	_worker = null
 	_worker_running = false
-	if _completed_version != _request_version:
-		return
-	_apply_mesh_data(data)
+	if _completed_version == _request_version:
+		_apply_mesh_data(data)
+	if not _pending_data.is_empty():
+		var next_field: EarthforgeDensityField = _pending_data.get("field")
+		var next_version := int(_pending_data.get("version", _request_version))
+		_pending_data.clear()
+		_start_worker(next_field, next_version)
 
 func request_rebuild(field: EarthforgeDensityField) -> void:
 	# Snapshot the editable density field so the worker never races with a later dig operation.
