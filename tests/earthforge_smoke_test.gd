@@ -30,6 +30,10 @@ func _run() -> void:
 	var changed := field.carve_sphere(Vector3(24.0, 35.0, 24.0), 3.5)
 	if changed <= 0 or field.export_deltas().size() <= before:
 		failures += _fail("cave carve delta")
+	# Mesh extraction samples every 4 m while edits are stored every 2 m.
+	# Verify a grid-aligned sample sees a nearby carve rather than skipping it.
+	if field.sample_local(Vector3(24.0, 36.0, 24.0)) <= EarthforgeDensityField.ISO_LEVEL:
+		failures += _fail("coarse cave sample did not detect carved cell")
 	var cave := EarthforgeCaveChunk.new()
 	cave.rebuild(field)
 	if cave.mesh == null:
