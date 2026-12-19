@@ -78,7 +78,7 @@ func _poll_worker() -> void:
 	var density := EarthforgeDensityField.new()
 	density.configure(_seed, Vector3(float(_worker_key.x) * region_size, -48.0, float(_worker_key.y) * region_size))
 	var saved_delta := _delta_store.get_delta(_worker_key)
-	density.import_deltas(saved_delta.get("caves", {}))
+	density.import_deltas(saved_delta.get("caves", {}).get("cells", {}))
 	_density_fields[_worker_key] = density
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
