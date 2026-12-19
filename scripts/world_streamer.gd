@@ -68,6 +68,8 @@ func _poll_worker() -> void:
 	if _worker.is_alive():
 		return
 	var data: Dictionary = _worker.wait_to_finish()
+	var rebuilding := _worker_rebuild
+	_worker_rebuild = false
 	_worker = null
 	_worker_running = false
 	# Camera may have moved while generation was running. Discard obsolete results.
@@ -80,7 +82,7 @@ func _poll_worker() -> void:
 	if data.is_empty():
 		push_warning("EARTHFORGE: terrain worker returned no data for %s" % str(_worker_key))
 		return
-	if _worker_rebuild:
+	if rebuilding:
 		if _regions.has(_worker_key) and is_instance_valid(_regions[_worker_key]):
 			var existing: EarthforgeTerrainRegion = _regions[_worker_key]
 			existing.rebuild_surface_from_data(data, _worker_lod)
