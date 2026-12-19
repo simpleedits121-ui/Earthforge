@@ -16,6 +16,8 @@ var _seed := 481516
 var _worker: Thread
 var _worker_key := Vector2i.ZERO
 var _worker_lod := 0
+var _worker_rebuild := false
+var _pending_rebuild: Array[Vector2i] = []
 var _assembly_budget: EarthforgeAssemblyBudget
 var _delta_store: EarthforgeRegionDeltaStore
 var _density_fields: Dictionary = {}
@@ -56,7 +58,7 @@ func _process(delta: float) -> void:
 			var center := world_to_region(viewer.global_position)
 			if center != _last_center:
 				_last_center = center
-				_refresh(center)
+			_refresh(center)
 	_poll_worker()
 	_start_next_job()
 
@@ -75,10 +77,16 @@ func _poll_worker() -> void:
 	var center := world_to_region(viewer.global_position)
 	if absi(_worker_key.x - center.x) > active_radius or absi(_worker_key.y - center.y) > active_radius:
 		return
-	if _regions.has(_worker_key):
-		return
 	if data.is_empty():
 		push_warning("EARTHFORGE: terrain worker returned no data for %s" % str(_worker_key))
+		return
+	if _worker_rebuild:
+		if _regions.has(_worker_key) and is_instance_valid(_regions[_worker_key]):
+			var existing: EarthforgeTerrainRegion = _regions[_worker_key]
+			existing.rebuild_surface_from_data(data, _worker_lod)
+		_worker_rebuild = false
+		return
+	if _regions.has(_worker_key):
 		return
 	var region := EarthforgeTerrainRegion.new()
 	region.name = "Region_%d_%d" % [_worker_key.x, _worker_key.y]
@@ -104,8 +112,18 @@ func _start_next_job() -> void:
 		return
 	var budget := maxi(1, generation_budget)
 	while budget > 0 and not _pending.is_empty():
-		var key: Vector2i = _pending.pop_front()
-		if _regions.has(key):
+		var is_rebuild := false
+		var key: Vector2i
+		if not _pending_rebuild.is_empty():
+			key = _pending_rebuild.pop_front()
+			is_rebuild = true
+		elif not _pending.is_empty():
+			key = _pending.pop_front()
+		else:
+			break
+		if is_rebuild and not _regions.has(key):
+			continue
+		if not is_rebuild and _regions.has(key):
 			continue
 		_worker_key = key
 		var viewer := get_viewport().get_camera_3d()
@@ -121,6 +139,7 @@ func _start_next_job() -> void:
 				var neighbour: EarthforgeTerrainRegion = _regions[neighbour_key]
 				neighbour_levels.append(neighbour.lod_level)
 		_worker_lod = EarthforgeTerrainLOD.constrain_to_neighbours(desired_lod, neighbour_levels)
+		_worker_rebuild = is_rebuild
 		var grid := EarthforgeTerrainLOD.grid_for_level(_worker_lod)
 		_worker = Thread.new()
 		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid)
@@ -134,6 +153,7 @@ func _start_next_job() -> void:
 
 func _refresh(center: Vector2i) -> void:
 	_pending.clear()
+	_pending_rebuild.clear()
 	var desired: Array[Vector2i] = []
 	for z in range(-active_radius, active_radius + 1):
 		for x in range(-active_radius, active_radius + 1):
@@ -144,7 +164,22 @@ func _refresh(center: Vector2i) -> void:
 		return da < db
 	)
 	for key in desired:
-		if not _regions.has(key) and (not _worker_running or key != _worker_key):
+		var distance := region_size * 8.0
+		var viewer := get_viewport().get_camera_3d()
+		if viewer != null:
+			var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
+			distance = viewer.global_position.distance_to(point)
+		var neighbour_levels: Array = []
+		for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var neighbour_key := key + offset
+			if _regions.has(neighbour_key):
+				neighbour_levels.append((_regions[neighbour_key] as EarthforgeTerrainRegion).lod_level)
+		var target_lod := EarthforgeTerrainLOD.constrain_to_neighbours(EarthforgeTerrainLOD.level_for_distance(distance, region_size), neighbour_levels)
+		if _regions.has(key):
+			var current: EarthforgeTerrainRegion = _regions[key]
+			if current.lod_level != target_lod and (not _worker_running or key != _worker_key):
+				_pending_rebuild.append(key)
+		elif not _worker_running or key != _worker_key:
 			_pending.append(key)
 	var keep_radius := active_radius + unload_margin
 	for key in _regions.keys():
@@ -156,6 +191,7 @@ func _refresh(center: Vector2i) -> void:
 				_density_fields.erase(key)
 			_cave_chunks.erase(key)
 			_assembly_budget.cancel_owner(String(node.name))
+			_pending_rebuild.erase(key)
 			if is_instance_valid(node):
 				node.queue_free()
 			_regions.erase(key)
