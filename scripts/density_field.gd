@@ -1,7 +1,7 @@
 extends RefCounted
 class_name EarthforgeDensityField
 ## Deterministic signed-density underground field. Negative = solid, positive = air.
-## Mesh extraction is deliberately separated from field sampling and edits.
+## Player edits are sparse cell deltas and are expanded continuously during sampling.
 
 const CELL_SIZE := 2.0
 const ISO_LEVEL := 0.0
@@ -19,15 +19,24 @@ func sample_local(p: Vector3) -> float:
 	var world := origin + p
 	var floor_height := _surface_height(world.x, world.z)
 	var base := world.y - floor_height
-	# Broad connected tunnel with deterministic side chambers.
 	var tunnel_center_y := floor_height - 13.0 + sin(world.x * 0.035) * 2.0
 	var tunnel_center_z := sin(world.x * 0.022 + float(world_seed % 97)) * 13.0
 	var tunnel_radius := 4.0 + 0.8 * sin(world.x * 0.07)
 	var tunnel_distance := Vector2(world.y - tunnel_center_y, world.z - tunnel_center_z).length() - tunnel_radius
 	var density := maxf(base, -tunnel_distance)
-	var key := _cell_key(Vector3i(roundi(p.x / CELL_SIZE), roundi(p.y / CELL_SIZE), roundi(p.z / CELL_SIZE)))
-	if edits.has(key):
-		density = float(edits[key])
+
+	# Blend sparse edits into nearby samples. Without this support, a 4 m
+	# marching grid can skip 2 m edited cells and make DIG appear ineffective.
+	var center_cell := Vector3i(roundi(p.x / CELL_SIZE), roundi(p.y / CELL_SIZE), roundi(p.z / CELL_SIZE))
+	for z in range(center_cell.z - 1, center_cell.z + 2):
+		for y in range(center_cell.y - 1, center_cell.y + 2):
+			for x in range(center_cell.x - 1, center_cell.x + 2):
+				var key := _cell_key(Vector3i(x, y, z))
+				if not edits.has(key):
+					continue
+				var edited_center := Vector3(float(x), float(y), float(z)) * CELL_SIZE
+				var influence := maxf(0.0, CELL_SIZE * 1.75 - p.distance_to(edited_center))
+				density = maxf(density, float(edits[key]) + influence)
 	return density
 
 func set_cell(local_cell: Vector3i, density: float) -> void:
