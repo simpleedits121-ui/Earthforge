@@ -15,6 +15,7 @@ var _last_center := Vector2i(2147483647, 2147483647)
 var _seed := 481516
 var _worker: Thread
 var _worker_key := Vector2i.ZERO
+var _worker_lod := 0
 var _worker_running := false
 
 signal region_entered(region: Vector2i)
@@ -58,7 +59,7 @@ func _poll_worker() -> void:
 		return
 	var region := EarthforgeTerrainRegion.new()
 	region.name = "Region_%d_%d" % [_worker_key.x, _worker_key.y]
-	region.build_from_surface_data(region_size, _seed, _worker_key, data)
+	region.build_from_surface_data(region_size, _seed, _worker_key, data, _worker_lod)
 	add_child(region)
 	_regions[_worker_key] = region
 	region_entered.emit(_worker_key)
@@ -72,8 +73,15 @@ func _start_next_job() -> void:
 		if _regions.has(key):
 			continue
 		_worker_key = key
+		var viewer := get_viewport().get_camera_3d()
+		var distance := region_size * 8.0
+		if viewer != null:
+			var center_point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
+			distance = viewer.global_position.distance_to(center_point)
+		_worker_lod = EarthforgeTerrainLOD.level_for_distance(distance, region_size)
+		var grid := EarthforgeTerrainLOD.grid_for_level(_worker_lod)
 		_worker = Thread.new()
-		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key)
+		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid)
 		var error := _worker.start(task)
 		if error == OK:
 			_worker_running = true
