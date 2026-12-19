@@ -42,13 +42,13 @@ func request_rebuild(field: EarthforgeDensityField) -> void:
 func _start_worker(field: EarthforgeDensityField, version: int) -> void:
 	_completed_version = version
 	_worker = Thread.new()
-	var err := _worker.start(Callable(EarthforgeCaveChunk, "generate_mesh_data").bind(field))
+	var err := _worker.start(Callable(EarthforgeCaveChunk, "generate_mesh_bundle").bind(field))
 	if err == OK:
 		_worker_running = true
 	else:
 		_worker = null
 		push_warning("EARTHFORGE: cave extraction worker failed to start: %s" % error_string(err))
-		_apply_mesh_data(generate_mesh_data(field))
+		_apply_mesh_data(generate_mesh_bundle(field))
 
 func rebuild(field: EarthforgeDensityField) -> void:
 	# Compatibility entry point; new gameplay code should call request_rebuild().
@@ -59,6 +59,7 @@ func _apply_mesh_data(data: Dictionary) -> void:
 		return
 	var vertices: PackedVector3Array = data.get("vertices", PackedVector3Array())
 	var normals: PackedVector3Array = data.get("normals", PackedVector3Array())
+	var collision_vertices: PackedVector3Array = data.get("collision_vertices", vertices)
 	if vertices.is_empty():
 		mesh = null
 		if is_instance_valid(collision_body):
@@ -80,15 +81,34 @@ func _apply_mesh_data(data: Dictionary) -> void:
 	if is_instance_valid(collision_body):
 		collision_body.queue_free()
 	collision_body = StaticBody3D.new()
+	var collision_mesh := ArrayMesh.new()
+	var collision_arrays := []
+	collision_arrays.resize(Mesh.ARRAY_MAX)
+	collision_arrays[Mesh.ARRAY_VERTEX] = collision_vertices
+	var collision_indices := PackedInt32Array()
+	for i in range(0, collision_vertices.size(), 3):
+		collision_indices.append_array(PackedInt32Array([i, i + 1, i + 2]))
+	collision_arrays[Mesh.ARRAY_INDEX] = collision_indices
+	collision_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, collision_arrays)
 	var collision := CollisionShape3D.new()
-	collision.shape = result.create_trimesh_shape()
+	collision.shape = collision_mesh.create_trimesh_shape()
 	collision_body.add_child(collision)
 	add_child(collision_body)
 
-static func generate_mesh_data(field: EarthforgeDensityField) -> Dictionary:
+static func generate_mesh_bundle(field: EarthforgeDensityField) -> Dictionary:
+	# Keep the visual surface detailed while using a coarser, cheaper physics hull.
+	var visual := generate_mesh_data(field, SAMPLE_STEP)
+	var collision_data := generate_mesh_data(field, SAMPLE_STEP * 2.0)
+	return {
+		"vertices": visual.get("vertices", PackedVector3Array()),
+		"normals": visual.get("normals", PackedVector3Array()),
+		"collision_vertices": collision_data.get("vertices", PackedVector3Array())
+	}
+
+static func generate_mesh_data(field: EarthforgeDensityField, sample_step: float = SAMPLE_STEP) -> Dictionary:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
-	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
+	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / sample_step))
 	var ny := int(ceil(float(field.dimensions.y) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
 	var nz := int(ceil(float(field.dimensions.z) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
 	var sx := nx + 1
@@ -98,7 +118,7 @@ static func generate_mesh_data(field: EarthforgeDensityField) -> Dictionary:
 	for z in range(nz + 1):
 		for y in range(ny + 1):
 			for x in range(nx + 1):
-				samples[(z * sy + y) * sx + x] = field.sample_local(Vector3(x, y, z) * SAMPLE_STEP)
+				samples[(z * sy + y) * sx + x] = field.sample_local(Vector3(x, y, z) * sample_step)
 	var offsets := [
 		Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
 		Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(1, 1, 1), Vector3i(0, 1, 1)
@@ -114,7 +134,7 @@ static func generate_mesh_data(field: EarthforgeDensityField) -> Dictionary:
 					var gx: int = x + offset.x
 					var gy: int = y + offset.y
 					var gz: int = z + offset.z
-					points.append(Vector3(gx, gy, gz) * SAMPLE_STEP)
+					points.append(Vector3(gx, gy, gz) * sample_step)
 					values.append(samples[(gz * sy + gy) * sx + gx])
 				for tetra in tetrahedra:
 					var hits: Array[Vector3] = []
