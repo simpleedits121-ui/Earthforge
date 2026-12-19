@@ -2,40 +2,37 @@
 
 Android-first procedural open-world survival game development project.
 
-## World Slice 0.5 — streaming and underground foundations
+## World Slice 0.6 — visible cave extraction
 
-The Godot project includes:
+The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
-- Four distance-selected terrain grid levels (48, 24, 12, 6) with vertical edge skirts to reduce visible LOD cracks.
-- Main-thread terrain mesh and collision creation, with water and vegetation moved into a queued secondary assembly step.
-- A frame-budget queue that limits secondary assembly to one step per frame and tracks its execution time.
-- A deterministic underground signed-density field with a connected tunnel corridor and editable spherical carve operations.
-- Versioned region delta storage for terrain, structures and cave-cell changes; cave deltas are loaded and saved as regions stream.
-- Adaptive LOW/BALANCED/HIGH settings that adjust shadow distance, active region radius and assembly budget.
-- Existing first-person movement, touch controls, survival HUD, day/night lighting and FPS quality governor.
+- Four distance-selected terrain grid resolutions (48, 24, 12, 6) with edge skirts.
+- Main-thread terrain mesh/collision creation and a queued secondary assembly path.
+- Frame-budgeted water/foliage and cave-mesh jobs (one queued step per frame).
+- A deterministic signed-density underground field with a tunnel corridor and spherical carve edits.
+- Marching-tetrahedra extraction for visible underground surfaces, with generated collision.
+- A prototype DIG action that edits the loaded region's density field and rebuilds its cave mesh.
+- Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
+- LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, cave carving and cave mesh creation.
 
-## Important implementation boundaries
+## Open and test on Android
+1. Open the repository in Godot 4.7.2 Android Editor.
+2. Import `project.godot` and run the main scene.
+3. Use touch movement/look, JUMP, FORAGE, DRINK and DIG controls.
+4. Run the smoke test where a Godot command-line runtime is available:
+   `godot --headless --path . --script res://tests/earthforge_smoke_test.gd`
 
-This is a substantial foundation, not a completed voxel-cave system:
-- LOD currently selects grid resolution per region and adds edge skirts. It does not yet implement neighbour-aware transition stitching or continuous LOD morphing. Collision currently uses the same surface mesh as rendering.
-- The assembly queue budgets secondary water/prop creation as a single step; it does not yet split mesh upload or collision cooking into smaller slices. A single expensive step can still exceed its time budget.
-- The density field and carve/persistence APIs are implemented, but there is not yet a marching-cubes/tetrahedra extractor, visible underground cave mesh, mining tool, or terrain-edit visual rebuild.
-- Region delta storage supports terrain/structure/cave categories, but terrain and structure editing gameplay is not yet wired to it.
-- The performance governor is FPS-based, not thermal-aware. Quality settings are conservative presets, not a measured hardware calibration.
+## Honest technical boundaries
+- LOD uses distance-selected grids and skirts, not full neighbour-aware transition stitching or morphing. Shared terrain heights are deterministic; the test script checks matching samples along a shared edge.
+- The cave extractor uses a coarse 4 m sampling step and marching tetrahedra. It is a prototype visual/collision path, not a production voxel engine. Rebuilding a cave mesh is still one indivisible main-thread job and may exceed the assembly budget.
+- DIG edits underground density and rebuilds the cave surface, but does not yet remove the surface terrain above the cave or provide a full mining/building toolset.
+- Region delta storage persists cave edits. Terrain deformation and structure placement are not yet wired to gameplay.
+- Quality scaling is FPS-driven and not thermal-aware. 60 FPS remains a target, not a measured claim.
+- Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
-## Open on Android
-1. Install/open Godot 4.7.2 Android Editor.
-2. Clone/download this repository and import it as a Godot project.
-3. Open `project.godot` and run the main scene.
-4. Left-side touch drag moves; right-side drag looks; on-screen buttons jump, forage and drink.
+## Next engineering targets
+Neighbour-aware LOD stitching, surface terrain edits and surface collision rebuild, smaller cave extraction jobs or worker-thread data extraction, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
 
-## Validation status
-
-Source changes are committed, but a Godot parser/import run and Moto G96 device test have not yet been performed. The 60 FPS target is not claimed as achieved. Validate parser output, region boundaries, collision and thread lifecycle before treating this slice as runtime-ready.
-
-## Long-term direction
-- Large continuous streamed world with persistent region changes.
-- Hybrid heightfield surface plus 3D density/SDF underground.
-- Survival and separate creative modes.
-- Rich biomes, climate, water, vegetation, wildlife, structures and engineering.
-- Android-first, free tooling and measured mobile performance.
+## Technology policy
+Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.
