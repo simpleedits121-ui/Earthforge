@@ -91,6 +91,8 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
 	add_child(body)
+
+func build_extras() -> void:
 	_build_water()
 	_build_props()
 
