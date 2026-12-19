@@ -1,5 +1,7 @@
 extends MeshInstance3D
 class_name EarthforgeCaveChunk
+
+var collision_body: StaticBody3D
 ## Extracts a coarse underground isosurface from a signed-density field using marching tetrahedra.
 ## Mesh resources are created only on the main thread.
 
@@ -7,6 +9,9 @@ const SAMPLE_STEP := 4.0
 const ISO := 0.0
 
 func rebuild(field: EarthforgeDensityField) -> void:
+	if is_instance_valid(collision_body):
+		collision_body.queue_free()
+		collision_body = null
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
@@ -61,6 +66,11 @@ func rebuild(field: EarthforgeDensityField) -> void:
 	material.roughness = 1.0
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_override = material
+	collision_body = StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	collision.shape = result.create_trimesh_shape()
+	collision_body.add_child(collision)
+	add_child(collision_body)
 
 func _append_triangle(vertices: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
 	var normal := (b - a).cross(c - a).normalized()
