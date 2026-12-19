@@ -25,6 +25,8 @@ var time_label: Label
 var hint_label: Label
 var terrain_material: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
+var performance_governor: EarthforgePerformanceGovernor
+var performance_label: Label
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -33,6 +35,7 @@ func _ready() -> void:
 	_build_streaming_world()
 	_build_player()
 	_build_hud()
+	_build_performance_governor()
 	_update_sky()
 
 func _process(delta: float) -> void:
@@ -45,6 +48,8 @@ func _process(delta: float) -> void:
 	_update_sky()
 	if is_instance_valid(status_label):
 		status_label.text = "FOOD  %03d   WATER  %03d   WARMTH  %03d" % [int(hunger), int(thirst), int(warmth)]
+		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
+			performance_label.text = "PERF  %02d FPS  •  %s" % [int(performance_governor.average_fps), performance_governor.quality_label()]
 		time_label.text = "DAYLIGHT  %02d:%02d" % [int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0))]
 	if hunger <= 0.0 or thirst <= 0.0:
 		hint_label.text = "You are fading. Find water and food."
@@ -129,6 +134,18 @@ func _build_streaming_world() -> void:
 	streamer.generation_budget = 1
 	streamer.configure(481516)
 	add_child(streamer)
+
+func _build_performance_governor() -> void:
+	performance_governor = EarthforgePerformanceGovernor.new()
+	performance_governor.tier_changed.connect(_apply_quality_tier)
+	add_child(performance_governor)
+	_apply_quality_tier(performance_governor.tier, performance_governor.quality_label())
+
+func _apply_quality_tier(tier: int, _label: String) -> void:
+	if not is_instance_valid(sun):
+		return
+	sun.shadow_enabled = tier >= 1
+	sun.directional_shadow_max_distance = [24.0, 42.0, 65.0][tier]
 
 func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
@@ -331,6 +348,9 @@ func _build_hud() -> void:
 	time_label.add_theme_font_size_override("font_size", 15)
 	labels.add_child(status_label)
 	labels.add_child(time_label)
+	performance_label = Label.new()
+	performance_label.add_theme_font_size_override("font_size", 13)
+	labels.add_child(performance_label)
 	panel.add_child(labels)
 	layer.add_child(panel)
 	hint_label = Label.new()
