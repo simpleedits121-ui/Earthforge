@@ -3,21 +3,24 @@
 ## Objective
 Move from a static showcase to a coherent, expandable survival-world foundation. This milestone is considered complete only when the world can move through regions, retain player-made changes, and expose environmental pressure to survival gameplay.
 
-## System boundaries
-- **World coordinates:** integer region coordinates; region size is configurable. World generation must be deterministic from world seed + region coordinate.
-- **Streaming:** maintain an active region window around the camera/player; unload distant region nodes. Region generation must be budgeted and moved off the frame-critical path before density grows.
-- **Persistence:** save only region deltas (mined voxels, placed blocks, harvested resources, structures, and simulation changes). Regenerate untouched base terrain from seed.
-- **Survival:** simulation consumes ambient temperature, wetness, shelter, and exertion. UI reads snapshots; it must not own gameplay rules.
-- **Rendering:** surface terrain and underground density are separate representations. Surface LOD and volumetric LOD must be independent.
-- **Simulation:** wildlife, vegetation, water and weather use coarse simulation outside active regions, detailed simulation near the player.
+## Implemented slice (source committed; runtime unverified)
+- Integer region coordinates and deterministic generation from world seed + region coordinate.
+- Camera-centred active region window with configurable region size/radius and distant-region unloading.
+- One-region-per-frame generation budget by default.
+- Heightfield surface mesh and collision generated per region.
+- Repeated foliage and rocks rendered through MultiMesh instancing.
+- Valley river ribbon generated across relevant region tiles.
+- Main scene now uses the region streamer rather than the former single finite terrain/forest build.
+- Player spawn height function matches the streamed terrain height function.
 
-## Required next integrated slice
-1. Deterministic region identity and streaming around the player.
-2. Surface generation with multi-resolution LOD and no visible region seams.
-3. Underground density field with cave connectivity and editable deltas.
-4. Save/load of terrain and structure deltas across app restarts.
-5. Survival simulation connected to real biome/weather exposure.
+## Remaining milestone requirements
+1. Multi-resolution surface LOD, seam handling, and distance-based detail.
+2. Underground 3D density field with cave connectivity and editable deltas.
+3. Save/load of terrain and structure deltas across app restarts, wired into region lifecycle.
+4. Survival simulation connected to real biome/weather exposure and shelter.
+5. Asynchronous worker-thread generation, resource pooling, and cancellation of stale requests.
 6. Mobile quality tiers, thermal-aware update budgets, and a repeatable performance overlay.
+7. Headless Godot parse/import validation and on-device profiling.
 
 ## Non-negotiable performance policy
 - No per-frame world regeneration.
@@ -37,4 +40,4 @@ Move from a static showcase to a coherent, expandable survival-world foundation.
 - Creative mode is separate and does not inherit survival depletion.
 
 ## Current truth
-The existing first-person prototype remains the visual entry point. The newly added streamer, survival model and persistence classes are foundations; they are not yet wired into the main scene or validated in the Godot runtime. The next integration pass must connect them and add automated headless validation before claiming the milestone is playable.
+The region-streaming surface slice is wired into the main scene in source. The older standalone survival model and persistence class are still not integrated into this runtime path. Region generation is synchronous within a per-frame count budget; it is not worker-threaded. There is no LOD or underground volumetric terrain yet. The project has not been parsed or run in Godot during this workflow, and no device performance result is claimed.
