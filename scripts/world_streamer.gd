@@ -17,6 +17,8 @@ var _worker: Thread
 var _worker_key := Vector2i.ZERO
 var _worker_lod := 0
 var _assembly_budget: EarthforgeAssemblyBudget
+var _delta_store: EarthforgeRegionDeltaStore
+var _density_fields: Dictionary = {}
 var _worker_running := false
 
 signal region_entered(region: Vector2i)
@@ -28,6 +30,9 @@ func _ready() -> void:
 	_assembly_budget.max_steps_per_frame = 1
 	_assembly_budget.target_budget_ms = 2.0
 	add_child(_assembly_budget)
+	_delta_store = EarthforgeRegionDeltaStore.new()
+	_delta_store.name = "RegionDeltaStore"
+	add_child(_delta_store)
 
 func configure(world_seed: int) -> void:
 	_seed = world_seed
@@ -70,6 +75,11 @@ func _poll_worker() -> void:
 	region.build_from_surface_data(region_size, _seed, _worker_key, data, _worker_lod)
 	add_child(region)
 	_regions[_worker_key] = region
+	var density := EarthforgeDensityField.new()
+	density.configure(_seed, Vector3(float(_worker_key.x) * region_size, -48.0, float(_worker_key.y) * region_size))
+	var saved_delta := _delta_store.get_delta(_worker_key)
+	density.import_deltas(saved_delta.get("caves", {}))
+	_density_fields[_worker_key] = density
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
 
@@ -117,6 +127,11 @@ func _refresh(center: Vector2i) -> void:
 	for key in _regions.keys():
 		if absi(key.x - center.x) > keep_radius or absi(key.y - center.y) > keep_radius:
 			var node: Node = _regions[key]
+			if _density_fields.has(key):
+				_delta_store.mark_dirty(key, "caves", "cells", _density_fields[key].export_deltas())
+				_delta_store.save_region(key)
+				_density_fields.erase(key)
+			_assembly_budget.cancel_owner(String(node.name))
 			if is_instance_valid(node):
 				node.queue_free()
 			_regions.erase(key)
@@ -127,6 +142,18 @@ func _exit_tree() -> void:
 		_worker.wait_to_finish()
 		_worker = null
 		_worker_running = false
+
+func carve_cave(world_position: Vector3, radius: float = 2.0) -> int:
+	var key := world_to_region(world_position)
+	if not _density_fields.has(key):
+		return 0
+	var field: EarthforgeDensityField = _density_fields[key]
+	var local := world_position - Vector3(float(key.x) * region_size, -48.0, float(key.y) * region_size)
+	var changed := field.carve_sphere(local, radius)
+	if changed > 0:
+		_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
+		_delta_store.save_region(key)
+	return changed
 
 func active_region_count() -> int:
 	return _regions.size()
