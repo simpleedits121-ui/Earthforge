@@ -1,18 +1,21 @@
 extends Node3D
 class_name EarthforgeWorldStreamer
-## Bounded, deterministic region streaming with a per-frame generation budget.
+## Bounded region streaming. Terrain sampling runs on one worker; scene/mesh/physics creation stays on the main thread.
 
 @export var region_size := 64.0
 @export_range(1, 4) var active_radius := 1
 @export_range(1, 4) var generation_budget := 1
 @export var update_interval := 0.2
 @export var unload_margin := 1
+
 var _regions: Dictionary = {}
 var _pending: Array[Vector2i] = []
 var _timer := 0.0
 var _last_center := Vector2i(2147483647, 2147483647)
 var _seed := 481516
-var _generation_center := Vector2i.ZERO
+var _worker: Thread
+var _worker_key := Vector2i.ZERO
+var _worker_running := false
 
 signal region_entered(region: Vector2i)
 signal region_exited(region: Vector2i)
@@ -30,20 +33,56 @@ func _process(delta: float) -> void:
 			if center != _last_center:
 				_last_center = center
 				_refresh(center)
-	var budget := generation_budget
+	_poll_worker()
+	_start_next_job()
+
+func _poll_worker() -> void:
+	if not _worker_running or _worker == null:
+		return
+	if _worker.is_alive():
+		return
+	var data: Dictionary = _worker.wait_to_finish()
+	_worker = null
+	_worker_running = false
+	# Camera may have moved while generation was running. Discard obsolete results.
+	var viewer := get_viewport().get_camera_3d()
+	if viewer == null:
+		return
+	var center := world_to_region(viewer.global_position)
+	if absi(_worker_key.x - center.x) > active_radius or absi(_worker_key.y - center.y) > active_radius:
+		return
+	if _regions.has(_worker_key):
+		return
+	if data.is_empty():
+		push_warning("EARTHFORGE: terrain worker returned no data for %s" % str(_worker_key))
+		return
+	var region := EarthforgeTerrainRegion.new()
+	region.name = "Region_%d_%d" % [_worker_key.x, _worker_key.y]
+	region.build_from_surface_data(region_size, _seed, _worker_key, data)
+	add_child(region)
+	_regions[_worker_key] = region
+	region_entered.emit(_worker_key)
+
+func _start_next_job() -> void:
+	if _worker_running:
+		return
+	var budget := maxi(1, generation_budget)
 	while budget > 0 and not _pending.is_empty():
 		var key: Vector2i = _pending.pop_front()
-		if not _regions.has(key):
-			var region := EarthforgeTerrainRegion.new()
-			region.name = "Region_%d_%d" % [key.x, key.y]
-			region.build(region_size, _seed, key)
-			add_child(region)
-			_regions[key] = region
-			region_entered.emit(key)
+		if _regions.has(key):
+			continue
+		_worker_key = key
+		_worker = Thread.new()
+		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key)
+		var error := _worker.start(task)
+		if error == OK:
+			_worker_running = true
+			return
+		push_warning("EARTHFORGE: unable to start terrain worker (%s)" % error_string(error))
+		_worker = null
 		budget -= 1
 
 func _refresh(center: Vector2i) -> void:
-	_generation_center = center
 	_pending.clear()
 	var desired: Array[Vector2i] = []
 	for z in range(-active_radius, active_radius + 1):
@@ -55,7 +94,7 @@ func _refresh(center: Vector2i) -> void:
 		return da < db
 	)
 	for key in desired:
-		if not _regions.has(key):
+		if not _regions.has(key) and (not _worker_running or key != _worker_key):
 			_pending.append(key)
 	var keep_radius := active_radius + unload_margin
 	for key in _regions.keys():
@@ -65,6 +104,12 @@ func _refresh(center: Vector2i) -> void:
 				node.queue_free()
 			_regions.erase(key)
 			region_exited.emit(key)
+
+func _exit_tree() -> void:
+	if _worker_running and _worker != null:
+		_worker.wait_to_finish()
+		_worker = null
+		_worker_running = false
 
 func active_region_count() -> int:
 	return _regions.size()
