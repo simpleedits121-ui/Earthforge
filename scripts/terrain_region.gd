@@ -9,6 +9,7 @@ var region_size := 64.0
 var world_seed := 481516
 var coord := Vector2i.ZERO
 var lod_level := 0
+var _surface_root: Node3D
 
 static func _hash_noise_seed(x: float, z: float, seed_value: int, salt: float) -> float:
 	var v := sin((x + float(seed_value % 997)) * 0.071 + salt) * cos((z - float(seed_value % 613)) * 0.063 - salt * 0.7)
@@ -71,6 +72,11 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	coord = region_coord
 	self.lod_level = clampi(lod_level, 0, 3)
 	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
+	if is_instance_valid(_surface_root):
+		_surface_root.queue_free()
+	_surface_root = Node3D.new()
+	_surface_root.name = "SurfaceRoot"
+	add_child(_surface_root)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = data["vertices"]
@@ -87,12 +93,12 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	material.roughness = 1.0
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	surface.material_override = material
-	add_child(surface)
+	_surface_root.add_child(surface)
 	var body := StaticBody3D.new()
 	var collision := CollisionShape3D.new()
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
-	add_child(body)
+	_surface_root.add_child(body)
 	# Vertical skirts hide small cracks where adjacent regions use different LOD grids.
 	var grid := int(data.get("grid", GRID))
 	var vertices: PackedVector3Array = data["vertices"]
@@ -118,7 +124,13 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 		var skirt_node := MeshInstance3D.new()
 		skirt_node.mesh = skirt_mesh
 		skirt_node.material_override = material
-		add_child(skirt_node)
+		_surface_root.add_child(skirt_node)
+
+func rebuild_surface_from_data(data: Dictionary, new_lod_level: int) -> void:
+	# Replace only terrain surface/collision/skirt nodes; preserve cave, water and props.
+	if data.is_empty():
+		return
+	build_from_surface_data(region_size, world_seed, coord, data, new_lod_level)
 
 func build_extras() -> void:
 	_build_water()
