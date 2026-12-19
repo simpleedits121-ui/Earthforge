@@ -113,7 +113,7 @@ func _start_next_job() -> void:
 	if _worker_running:
 		return
 	var budget := maxi(1, generation_budget)
-	while budget > 0 and not _pending.is_empty():
+	while budget > 0 and (not _pending_rebuild.is_empty() or not _pending.is_empty()):
 		var is_rebuild := false
 		var key: Vector2i
 		if not _pending_rebuild.is_empty():
