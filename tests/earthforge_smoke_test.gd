@@ -61,6 +61,13 @@ func _run() -> void:
 	if cave_vertices.is_empty() or cave_vertices.size() != cave_normals.size():
 		failures += _fail("worker-safe cave mesh extraction data")
 
+	var cave_bundle := EarthforgeCaveChunk.generate_mesh_bundle(field)
+	var collision_vertices: PackedVector3Array = cave_bundle.get("collision_vertices", PackedVector3Array())
+	if collision_vertices.is_empty() or collision_vertices.size() % 3 != 0:
+		failures += _fail("coarse cave collision mesh data")
+	if collision_vertices.size() >= cave_vertices.size():
+		failures += _fail("coarse cave collision did not reduce geometry")
+
 	# Exercise the actual JSON-backed region store, not only the in-memory density dictionary.
 	var test_world_id := "automated_smoke_test"
 	var region_key := Vector2i(91, -37)
