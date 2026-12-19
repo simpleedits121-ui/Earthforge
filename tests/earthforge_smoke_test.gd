@@ -34,6 +34,8 @@ func _run() -> void:
 		failures += _fail("LOD neighbour lower-detail constraint")
 	if EarthforgeTerrainLOD.constrain_to_neighbours(3, []) != 3:
 		failures += _fail("LOD unconstrained selection")
+	if EarthforgeTerrainLOD.constrain_to_neighbours(3, [0, 3]) != 2:
+		failures += _fail("LOD conflicting-neighbour minimax selection")
 
 	# A narrow test tile can be intersected by the river on only some rows.
 	# Every generated index must still address an emitted vertex.
