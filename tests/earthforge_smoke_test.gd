@@ -23,6 +23,12 @@ func _run() -> void:
 			break
 	if EarthforgeTerrainLOD.grid_for_level(0) != 48 or EarthforgeTerrainLOD.grid_for_level(3) != 6:
 		failures += _fail("LOD grid selection")
+	if EarthforgeTerrainLOD.constrain_to_neighbours(3, [0]) != 1:
+		failures += _fail("LOD neighbour upper-detail constraint")
+	if EarthforgeTerrainLOD.constrain_to_neighbours(0, [3]) != 2:
+		failures += _fail("LOD neighbour lower-detail constraint")
+	if EarthforgeTerrainLOD.constrain_to_neighbours(3, []) != 3:
+		failures += _fail("LOD unconstrained selection")
 
 	# A narrow test tile can be intersected by the river on only some rows.
 	# Every generated index must still address an emitted vertex.
