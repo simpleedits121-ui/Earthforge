@@ -93,8 +93,8 @@ func _poll_worker() -> void:
 	var cave := EarthforgeCaveChunk.new()
 	cave.name = "Cave_%d_%d" % [_worker_key.x, _worker_key.y]
 	cave.position = Vector3.ZERO
-	cave.rebuild(density)
 	region.add_child(cave)
+	_assembly_budget.enqueue(region.name, "cave_mesh", Callable(cave, "rebuild").bind(density))
 	_cave_chunks[_worker_key] = cave
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
