@@ -12,6 +12,10 @@ signal step_completed(owner_id: String, step_id: String)
 signal job_finished(owner_id: String)
 
 func enqueue(owner_id: String, step_id: String, callback: Callable) -> void:
+	# Replace stale queued work for the same region/step (e.g. repeated mining edits).
+	for i in range(_queue.size() - 1, -1, -1):
+		if String(_queue[i].owner) == owner_id and String(_queue[i].step) == step_id:
+			_queue.remove_at(i)
 	_queue.append({"owner": owner_id, "step": step_id, "call": callback})
 
 func cancel_owner(owner_id: String) -> void:
