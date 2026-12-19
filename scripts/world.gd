@@ -406,6 +406,18 @@ func _build_hud() -> void:
 	drink.offset_bottom = -35
 	drink.pressed.connect(_drink)
 	layer.add_child(drink)
+	var dig := Button.new()
+	dig.text = "DIG"
+	dig.anchor_left = 1.0
+	dig.anchor_right = 1.0
+	dig.anchor_top = 1.0
+	dig.anchor_bottom = 1.0
+	dig.offset_left = -130
+	dig.offset_right = -24
+	dig.offset_top = -225
+	dig.offset_bottom = -155
+	dig.pressed.connect(_dig_cave)
+	layer.add_child(dig)
 
 func _forage() -> void:
 	hunger = minf(100.0, hunger + 28.0)
@@ -427,3 +439,14 @@ func _update_sky() -> void:
 	sun.light_energy = daylight
 	sun.light_color = Color(1.0, 0.72, 0.48).lerp(Color(1.0, 0.97, 0.88), clampf(daylight, 0, 1))
 	sun.shadow_enabled = quality_shadow_enabled and daylight > 0.12
+
+func _dig_cave() -> void:
+	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
+		return
+	var forward := -camera.global_transform.basis.z
+	var target_position := player.global_position + forward * 3.0 - Vector3(0.0, 13.0, 0.0)
+	var changed := world_streamer.carve_cave(target_position, 3.5)
+	if changed > 0:
+		hint_label.text = "You carved into the underground density field."
+	else:
+		hint_label.text = "No loaded underground region here yet. Explore and try again."
