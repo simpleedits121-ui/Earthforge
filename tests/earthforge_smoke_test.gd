@@ -23,6 +23,7 @@ func _run() -> void:
 			break
 	if EarthforgeTerrainLOD.grid_for_level(0) != 48 or EarthforgeTerrainLOD.grid_for_level(3) != 6:
 		failures += _fail("LOD grid selection")
+
 	var field := EarthforgeDensityField.new()
 	field.configure(481516, Vector3(0.0, -48.0, 0.0), Vector3i(32, 24, 32))
 	var before := field.export_deltas().size()
@@ -34,6 +35,31 @@ func _run() -> void:
 	if cave.mesh == null:
 		failures += _fail("cave mesh extraction")
 	cave.free()
+
+	# Exercise the actual JSON-backed region store, not only the in-memory density dictionary.
+	var test_world_id := "automated_smoke_test"
+	var region_key := Vector2i(91, -37)
+	var expected_cells := field.export_deltas()
+	var writer := EarthforgeRegionDeltaStore.new()
+	writer.world_id = test_world_id
+	root.add_child(writer)
+	writer.mark_dirty(region_key, "caves", "cells", expected_cells)
+	if not writer.save_region(region_key):
+		failures += _fail("region delta save")
+	var reader := EarthforgeRegionDeltaStore.new()
+	reader.world_id = test_world_id
+	root.add_child(reader)
+	var loaded := reader.get_delta(region_key)
+	var loaded_caves: Dictionary = loaded.get("caves", {})
+	var loaded_cells: Dictionary = loaded_caves.get("cells", {})
+	if loaded_cells != expected_cells:
+		failures += _fail("region cave delta round trip")
+	var save_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/region_%d_%d.delta.json" % [test_world_id, region_key.x, region_key.y])
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+	writer.free()
+	reader.free()
+
 	if failures == 0:
 		print("EARTHFORGE SMOKE TESTS PASSED")
 	else:
