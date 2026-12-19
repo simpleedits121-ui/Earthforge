@@ -34,11 +34,11 @@ func _run() -> void:
 	# Verify a grid-aligned sample sees a nearby carve rather than skipping it.
 	if field.sample_local(Vector3(24.0, 36.0, 24.0)) <= EarthforgeDensityField.ISO_LEVEL:
 		failures += _fail("coarse cave sample did not detect carved cell")
-	var cave := EarthforgeCaveChunk.new()
-	cave.rebuild(field)
-	if cave.mesh == null:
-		failures += _fail("cave mesh extraction")
-	cave.free()
+	var cave_data := EarthforgeCaveChunk.generate_mesh_data(field)
+	var cave_vertices: PackedVector3Array = cave_data.get("vertices", PackedVector3Array())
+	var cave_normals: PackedVector3Array = cave_data.get("normals", PackedVector3Array())
+	if cave_vertices.is_empty() or cave_vertices.size() != cave_normals.size():
+		failures += _fail("worker-safe cave mesh extraction data")
 
 	# Exercise the actual JSON-backed region store, not only the in-memory density dictionary.
 	var test_world_id := "automated_smoke_test"
