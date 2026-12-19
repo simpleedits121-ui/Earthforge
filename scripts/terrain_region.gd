@@ -8,6 +8,7 @@ const ROCK_COUNT := 8
 var region_size := 64.0
 var world_seed := 481516
 var coord := Vector2i.ZERO
+var lod_level := 0
 
 static func _hash_noise_seed(x: float, z: float, seed_value: int, salt: float) -> float:
 	var v := sin((x + float(seed_value % 997)) * 0.071 + salt) * cos((z - float(seed_value % 613)) * 0.063 - salt * 0.7)
@@ -68,6 +69,7 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	region_size = size
 	world_seed = seed_value
 	coord = region_coord
+	lod_level = clampi(lod_level, 0, 3)
 	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
