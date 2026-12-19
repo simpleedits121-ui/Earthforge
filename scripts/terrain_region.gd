@@ -129,10 +129,13 @@ func height_at(x: float, z: float) -> float:
 	return _height_seed(x, z, world_seed)
 
 func _build_water() -> void:
-	# A continuous river corridor follows the low valley through streamed tiles.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var has_water := false
+	# Build only rows intersecting this tile. Never assume the river spans the
+	# entire tile: it may enter or leave through either side.
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var previous_base := -1
+	var previous_row := -2
 	for i in range(GRID + 1):
 		var local_z := float(i) * region_size / float(GRID)
 		var world_z := float(coord.y) * region_size + local_z
@@ -142,22 +145,34 @@ func _build_water() -> void:
 		var tile_left := float(coord.x) * region_size
 		var tile_right := tile_left + region_size
 		if right_world < tile_left or left_world > tile_right:
+			previous_base = -1
+			previous_row = -2
 			continue
 		var lx := clampf(left_world - tile_left, 0.0, region_size)
 		var rx := clampf(right_world - tile_left, 0.0, region_size)
-		var left := Vector3(lx, height_at(left_world, world_z) + 0.28, local_z)
-		var right := Vector3(rx, height_at(right_world, world_z) + 0.28, local_z)
-		st.set_uv(Vector2(0.0, float(i) / GRID)); st.add_vertex(left)
-		st.set_uv(Vector2(1.0, float(i) / GRID)); st.add_vertex(right)
-		has_water = true
-		if i > 0:
-			var a := (i - 1) * 2
-			st.add_index(a); st.add_index(a + 2); st.add_index(a + 1)
-			st.add_index(a + 1); st.add_index(a + 2); st.add_index(a + 3)
-	if not has_water:
+		var base := vertices.size()
+		vertices.append(Vector3(lx, height_at(left_world, world_z) + 0.28, local_z))
+		vertices.append(Vector3(rx, height_at(right_world, world_z) + 0.28, local_z))
+		uvs.append(Vector2(0.0, float(i) / GRID))
+		uvs.append(Vector2(1.0, float(i) / GRID))
+		if previous_base >= 0 and previous_row == i - 1:
+			indices.append_array(PackedInt32Array([
+				previous_base, base, previous_base + 1,
+				previous_base + 1, base, base + 1
+			]))
+		previous_base = base
+		previous_row = i
+	if vertices.is_empty() or indices.is_empty():
 		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var water_mesh := ArrayMesh.new()
+	water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var water := MeshInstance3D.new()
-	water.mesh = st.commit()
+	water.mesh = water_mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.10, 0.34, 0.43, 0.88)
 	material.roughness = 0.22
