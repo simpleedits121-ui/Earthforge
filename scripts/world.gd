@@ -162,10 +162,12 @@ func _build_environment() -> void:
 	add_child(sun)
 
 func _height(x: float, z: float) -> float:
-	var broad := sin(x * 0.035) * 3.8 + cos(z * 0.029) * 3.2
-	var ridge := sin((x + z * 0.55) * 0.052) * cos(z * 0.041) * 5.0
-	var detail := sin(x * 0.13 + z * 0.07) * cos(z * 0.11) * 0.65
-	var valley := exp(-pow((x + 22.0) / 15.0, 2.0)) * 2.8
+	var broad := sin(x * 0.021 + float(481516 % 31)) * 4.2 + cos(z * 0.026) * 3.6
+	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
+	var v := sin((x + float(481516 % 997)) * 0.071 + 1.7) * cos((z - float(481516 % 613)) * 0.063 - 1.19)
+	var r := sin((x + z) * 0.019 + 3.57)
+	var detail := (v * 0.68 + r * 0.32) * 1.05
+	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
 	return broad + ridge + detail - valley
 
 func _build_terrain() -> void:
