@@ -2,8 +2,7 @@ extends MeshInstance3D
 class_name EarthforgeCaveChunk
 
 var collision_body: StaticBody3D
-## Extracts a coarse underground isosurface from a signed-density field using marching tetrahedra.
-## Mesh resources are created only on the main thread.
+## Coarse marching-tetrahedra cave extractor. Samples are cached once per grid vertex.
 
 const SAMPLE_STEP := 4.0
 const ISO := 0.0
@@ -17,6 +16,16 @@ func rebuild(field: EarthforgeDensityField) -> void:
 	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
 	var ny := int(ceil(float(field.dimensions.y) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
 	var nz := int(ceil(float(field.dimensions.z) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
+	var sx := nx + 1
+	var sy := ny + 1
+	var samples := PackedFloat32Array()
+	samples.resize(sx * sy * (nz + 1))
+	for z in range(nz + 1):
+		for y in range(ny + 1):
+			for x in range(nx + 1):
+				var p := Vector3(float(x), float(y), float(z)) * SAMPLE_STEP
+				samples[_sample_index(x, y, z, sx, sy)] = field.sample_local(p)
+
 	var cube_offsets := [
 		Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
 		Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(1, 1, 1), Vector3i(0, 1, 1)
@@ -32,9 +41,11 @@ func rebuild(field: EarthforgeDensityField) -> void:
 				var points: Array[Vector3] = []
 				var values: Array[float] = []
 				for offset in cube_offsets:
-					var p := Vector3(float(x + offset.x), float(y + offset.y), float(z + offset.z)) * SAMPLE_STEP
-					points.append(p)
-					values.append(field.sample_local(p))
+					var gx: int = x + offset.x
+					var gy: int = y + offset.y
+					var gz: int = z + offset.z
+					points.append(Vector3(float(gx), float(gy), float(gz)) * SAMPLE_STEP)
+					values.append(samples[_sample_index(gx, gy, gz, sx, sy)])
 				for tetra in tetrahedra:
 					var hits: Array[Vector3] = []
 					for edge in tetra_edges:
@@ -71,6 +82,9 @@ func rebuild(field: EarthforgeDensityField) -> void:
 	collision.shape = result.create_trimesh_shape()
 	collision_body.add_child(collision)
 	add_child(collision_body)
+
+func _sample_index(x: int, y: int, z: int, sx: int, sy: int) -> int:
+	return (z * sy + y) * sx + x
 
 func _append_triangle(vertices: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
 	var normal := (b - a).cross(c - a).normalized()
