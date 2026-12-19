@@ -15,6 +15,7 @@ func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
 	coord = region_coord
 	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
 	_build_surface()
+	_build_water()
 	_build_props()
 
 func _hash_noise(x: float, z: float, salt: float) -> float:
@@ -72,6 +73,45 @@ func _build_surface() -> void:
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
 	add_child(body)
+
+func _build_water() -> void:
+	# A continuous river corridor follows the low valley through streamed tiles.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_water := false
+	for i in range(GRID + 1):
+		var local_z := float(i) * region_size / float(GRID)
+		var world_z := float(coord.y) * region_size + local_z
+		var center_x := -22.0 + sin(world_z * 0.018) * 2.8
+		var left_world := center_x - 5.5
+		var right_world := center_x + 5.5
+		var tile_left := float(coord.x) * region_size
+		var tile_right := tile_left + region_size
+		if right_world < tile_left or left_world > tile_right:
+			continue
+		var lx := clampf(left_world - tile_left, 0.0, region_size)
+		var rx := clampf(right_world - tile_left, 0.0, region_size)
+		var left := Vector3(lx, height_at(left_world, world_z) + 0.28, local_z)
+		var right := Vector3(rx, height_at(right_world, world_z) + 0.28, local_z)
+		st.set_uv(Vector2(0.0, float(i) / GRID)); st.add_vertex(left)
+		st.set_uv(Vector2(1.0, float(i) / GRID)); st.add_vertex(right)
+		has_water = true
+		if i > 0:
+			var a := (i - 1) * 2
+			st.add_index(a); st.add_index(a + 2); st.add_index(a + 1)
+			st.add_index(a + 1); st.add_index(a + 2); st.add_index(a + 3)
+	if not has_water:
+		return
+	var water := MeshInstance3D.new()
+	water.mesh = st.commit()
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.10, 0.34, 0.43, 0.88)
+	material.roughness = 0.22
+	material.metallic = 0.12
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	water.material_override = material
+	add_child(water)
 
 func _build_props() -> void:
 	var rng := RandomNumberGenerator.new()
