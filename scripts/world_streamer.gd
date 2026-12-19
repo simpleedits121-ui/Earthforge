@@ -113,7 +113,14 @@ func _start_next_job() -> void:
 		if viewer != null:
 			var center_point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
 			distance = viewer.global_position.distance_to(center_point)
-		_worker_lod = EarthforgeTerrainLOD.level_for_distance(distance, region_size)
+		var desired_lod := EarthforgeTerrainLOD.level_for_distance(distance, region_size)
+		var neighbour_levels: Array = []
+		for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var neighbour_key := key + offset
+			if _regions.has(neighbour_key):
+				var neighbour: EarthforgeTerrainRegion = _regions[neighbour_key]
+				neighbour_levels.append(neighbour.lod_level)
+		_worker_lod = EarthforgeTerrainLOD.constrain_to_neighbours(desired_lod, neighbour_levels)
 		var grid := EarthforgeTerrainLOD.grid_for_level(_worker_lod)
 		_worker = Thread.new()
 		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid)
