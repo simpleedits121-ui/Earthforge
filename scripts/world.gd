@@ -28,6 +28,7 @@ var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	rng.seed = 481516
+	_setup_input()
 	_build_environment()
 	_build_terrain()
 	_build_forest()
@@ -102,6 +103,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif joy_active:
 			joy_vector = ((event.position - joy_origin) / 70.0).limit_length(1.0)
 
+func _setup_input() -> void:
+	_bind_key("move_forward", KEY_W)
+	_bind_key("move_forward", KEY_UP)
+	_bind_key("move_back", KEY_S)
+	_bind_key("move_back", KEY_DOWN)
+	_bind_key("move_left", KEY_A)
+	_bind_key("move_left", KEY_LEFT)
+	_bind_key("move_right", KEY_D)
+	_bind_key("move_right", KEY_RIGHT)
+	_bind_key("jump", KEY_SPACE)
+
+func _bind_key(action: String, key: Key) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var event := InputEventKey.new()
+	event.physical_keycode = key
+	InputMap.action_add_event(action, event)
+
 func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
@@ -175,19 +194,29 @@ func _build_terrain() -> void:
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
 	add_child(body)
-	# River ribbon: visual landmark and future water-system placeholder.
+	# River ribbon follows the procedural valley instead of floating at a fixed height.
+	var river_st := SurfaceTool.new()
+	river_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(81):
+		var rz := -WORLD_SIZE * 0.44 + float(i) * (WORLD_SIZE * 0.88 / 80.0)
+		var center_x := -22.0 + sin(rz * 0.018) * 2.8
+		var left := Vector3(center_x - 5.5, _height(center_x - 5.5, rz) + 0.24, rz)
+		var right := Vector3(center_x + 5.5, _height(center_x + 5.5, rz) + 0.24, rz)
+		river_st.set_uv(Vector2(0, float(i) / 80.0)); river_st.add_vertex(left)
+		river_st.set_uv(Vector2(1, float(i) / 80.0)); river_st.add_vertex(right)
+		if i < 80:
+			var a := i * 2
+			river_st.add_index(a); river_st.add_index(a + 2); river_st.add_index(a + 1)
+			river_st.add_index(a + 1); river_st.add_index(a + 2); river_st.add_index(a + 3)
 	var river := MeshInstance3D.new()
-	var river_mesh := PlaneMesh.new()
-	river_mesh.size = Vector2(13.0, WORLD_SIZE * 0.9)
-	river.mesh = river_mesh
+	river.mesh = river_st.commit()
 	var water := StandardMaterial3D.new()
-	water.albedo_color = Color(0.10, 0.34, 0.43, 0.82)
+	water.albedo_color = Color(0.10, 0.34, 0.43, 0.88)
 	water.roughness = 0.22
 	water.metallic = 0.12
 	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.cull_mode = BaseMaterial3D.CULL_DISABLED
 	river.material_override = water
-	river.position = Vector3(-22.0, 0.15, 0.0)
-	river.rotation.y = 0.12
 	add_child(river)
 
 func _build_forest() -> void:
