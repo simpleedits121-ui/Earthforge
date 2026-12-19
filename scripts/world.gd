@@ -30,8 +30,7 @@ func _ready() -> void:
 	rng.seed = 481516
 	_setup_input()
 	_build_environment()
-	_build_terrain()
-	_build_forest()
+	_build_streaming_world()
 	_build_player()
 	_build_hud()
 	_update_sky()
@@ -120,6 +119,16 @@ func _bind_key(action: String, key: Key) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = key
 	InputMap.action_add_event(action, event)
+
+
+func _build_streaming_world() -> void:
+	var streamer := EarthforgeWorldStreamer.new()
+	streamer.name = "WorldStreamer"
+	streamer.region_size = 64.0
+	streamer.active_radius = 1
+	streamer.generation_budget = 1
+	streamer.configure(481516)
+	add_child(streamer)
 
 func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
