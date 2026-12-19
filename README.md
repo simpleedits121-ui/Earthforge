@@ -10,12 +10,13 @@ The current Godot source contains:
 - Main-thread terrain mesh/collision creation and a queued secondary assembly path.
 - Frame-budgeted water/foliage and cave-mesh jobs (one queued step per frame).
 - A deterministic signed-density underground field with a tunnel corridor and spherical carve edits.
+- River strips build only intersecting tile rows and generate indices from emitted vertices, avoiding invalid triangles where the river enters or exits a streamed region.
 - Sparse 2 m cave edits expanded during density sampling so the 4 m extraction grid can detect edits between its sample points.
 - Marching-tetrahedra extraction with a cached density lattice: each grid vertex is sampled once instead of being repeatedly sampled by adjacent cubes.
 - Generated cave collision and a prototype DIG action.
 - Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
-- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, coarse-grid cave-edit visibility, cave mesh creation and JSON-backed cave-delta persistence round trips.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, coarse-grid cave-edit visibility, cave mesh creation, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
@@ -33,7 +34,7 @@ The current Godot source contains:
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
 ## Next engineering targets
-Worker-thread cave data extraction with main-thread mesh commit, neighbour-aware LOD stitching, surface terrain edits and collision rebuild, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
+Incremental cave mesh upload/collision work, neighbour-aware LOD stitching, surface terrain edits and collision rebuild, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.
