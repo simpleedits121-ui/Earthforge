@@ -20,17 +20,26 @@ static func grid_for_level(level: int) -> int:
 # Keep cardinal neighbours within one LOD step (a maximum 2:1 grid ratio).
 # This limits abrupt density changes at streamed region boundaries.
 static func constrain_to_neighbours(desired_level: int, neighbour_levels: Array) -> int:
-	var lower_bound := 0
-	var upper_bound := LOD_GRID.size() - 1
-	for value in neighbour_levels:
-		var neighbour_level := clampi(int(value), 0, LOD_GRID.size() - 1)
-		lower_bound = maxi(lower_bound, neighbour_level - 1)
-		upper_bound = mini(upper_bound, neighbour_level + 1)
-	if lower_bound > upper_bound:
-		# Conflicting neighbours can occur around a streaming corner. Choose the
-		# midpoint of their valid range; skirts remain the safety net in this case.
-		return clampi(roundi(float(lower_bound + upper_bound) * 0.5), 0, LOD_GRID.size() - 1)
-	return clampi(desired_level, lower_bound, upper_bound)
+	var desired := clampi(desired_level, 0, LOD_GRID.size() - 1)
+	if neighbour_levels.is_empty():
+		return desired
+	# Find the candidate with the smallest worst-case difference. If the
+	# neighbours themselves conflict (e.g. levels 0 and 3), no level can be
+	# within one step of all of them; choose the least-bad level, then prefer
+	# the candidate closest to the distance target.
+	var best_level := desired
+	var best_worst_gap := 2147483647
+	var best_target_gap := 2147483647
+	for candidate in range(LOD_GRID.size()):
+		var worst_gap := 0
+		for value in neighbour_levels:
+			worst_gap = maxi(worst_gap, absi(candidate - clampi(int(value), 0, LOD_GRID.size() - 1)))
+		var target_gap := absi(candidate - desired)
+		if worst_gap < best_worst_gap or (worst_gap == best_worst_gap and target_gap < best_target_gap):
+			best_level = candidate
+			best_worst_gap = worst_gap
+			best_target_gap = target_gap
+	return best_level
 
 # Returns four skirt strips as triangle data. Skirts overlap vertically so neighbouring
 # regions at different resolutions do not expose the background at their shared edge.
