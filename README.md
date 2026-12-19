@@ -6,7 +6,7 @@ Android-first procedural open-world survival game development project.
 
 The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
-- Four distance-selected terrain grid resolutions (48, 24, 12, 6) with edge skirts; newly streamed cardinal neighbours are constrained to at most one LOD step (2:1 grid ratio) where their existing neighbours allow it.
+- Four distance-selected terrain grid resolutions (48, 24, 12, 6) with edge skirts; newly streamed cardinal neighbours are constrained to at most one LOD step (2:1 grid ratio) where their existing neighbours allow it, and each region retains its actual generated LOD level for neighbour checks.
 - Main-thread terrain mesh/collision creation and a queued secondary assembly path.
 - Frame-budgeted water/foliage and cave-mesh jobs (one queued step per frame).
 - A deterministic signed-density underground field with a tunnel corridor and spherical carve edits.
@@ -17,7 +17,7 @@ The current Godot source contains:
 - Generated cave collision and a prototype DIG action.
 - Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
-- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
