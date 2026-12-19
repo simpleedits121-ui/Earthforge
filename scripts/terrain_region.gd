@@ -22,14 +22,15 @@ static func _height_seed(x: float, z: float, seed_value: int) -> float:
 	return broad + ridge + detail - valley
 
 # Worker-thread safe: only deterministic numeric/packed-array work. No Nodes or RenderingServer calls.
-static func generate_surface_data(size: float, seed_value: int, region_coord: Vector2i) -> Dictionary:
+static func generate_surface_data(size: float, seed_value: int, region_coord: Vector2i, grid: int = GRID) -> Dictionary:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
-	var step := size / float(GRID)
-	for z in range(GRID + 1):
+	grid = maxi(4, grid)
+	var step := size / float(grid)
+	for z in range(grid + 1):
 		for x in range(GRID + 1):
 			var wx := float(region_coord.x) * size + float(x) * step
 			var wz := float(region_coord.y) * size + float(z) * step
@@ -44,15 +45,15 @@ static func generate_surface_data(size: float, seed_value: int, region_coord: Ve
 			elif h > 4.0:
 				color = Color(0.28, 0.35, 0.20)
 			colors.append(color)
-			uvs.append(Vector2(float(x) / GRID * 8.0, float(z) / GRID * 8.0))
-	for z in range(GRID):
+			uvs.append(Vector2(float(x) / grid * 8.0, float(z) / GRID * 8.0))
+	for z in range(grid):
 		for x in range(GRID):
 			var a := z * (GRID + 1) + x
 			var b := a + 1
-			var c := a + GRID + 1
+			var c := a + grid + 1
 			var d := c + 1
 			indices.append_array(PackedInt32Array([a, c, b, b, c, d]))
-	return {"vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs, "indices": indices}
+	return {"vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs, "indices": indices, "grid": grid}
 
 func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
 	region_size = size
@@ -63,7 +64,7 @@ func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
 	_build_water()
 	_build_props()
 
-func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2i, data: Dictionary) -> void:
+func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2i, data: Dictionary, lod_level: int = 0) -> void:
 	region_size = size
 	world_seed = seed_value
 	coord = region_coord
