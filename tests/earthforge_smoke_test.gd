@@ -24,6 +24,27 @@ func _run() -> void:
 	if EarthforgeTerrainLOD.grid_for_level(0) != 48 or EarthforgeTerrainLOD.grid_for_level(3) != 6:
 		failures += _fail("LOD grid selection")
 
+	# A narrow test tile can be intersected by the river on only some rows.
+	# Every generated index must still address an emitted vertex.
+	var water_region := EarthforgeTerrainRegion.new()
+	water_region.region_size = 16.0
+	water_region.coord = Vector2i(-1, 0)
+	water_region._build_water()
+	if water_region.get_child_count() == 0:
+		failures += _fail("partial river intersection produced no water mesh")
+	else:
+		var water_node := water_region.get_child(0) as MeshInstance3D
+		var water_arrays: Array = water_node.mesh.surface_get_arrays(0)
+		var water_vertices: PackedVector3Array = water_arrays[Mesh.ARRAY_VERTEX]
+		var water_indices: PackedInt32Array = water_arrays[Mesh.ARRAY_INDEX]
+		if water_indices.is_empty() or water_indices.size() % 3 != 0:
+			failures += _fail("partial river intersection produced invalid triangle list")
+		for index in water_indices:
+			if index < 0 or index >= water_vertices.size():
+				failures += _fail("partial river intersection produced out-of-range index")
+				break
+	water_region.free()
+
 	var field := EarthforgeDensityField.new()
 	field.configure(481516, Vector3(0.0, -48.0, 0.0), Vector3i(32, 24, 32))
 	var before := field.export_deltas().size()
