@@ -37,6 +37,15 @@ func _ready() -> void:
 func configure(world_seed: int) -> void:
 	_seed = world_seed
 
+func set_quality_tier(tier: int) -> void:
+	var settings := EarthforgeMobileQualityProfile.settings_for_tier(tier)
+	active_radius = int(settings["region_radius"])
+	generation_budget = 1
+	if is_instance_valid(_assembly_budget):
+		_assembly_budget.max_steps_per_frame = 1
+		_assembly_budget.target_budget_ms = float(settings["assembly_budget_ms"])
+	_last_center = Vector2i(2147483647, 2147483647)
+
 func _process(delta: float) -> void:
 	_timer += delta
 	if _timer >= update_interval:
