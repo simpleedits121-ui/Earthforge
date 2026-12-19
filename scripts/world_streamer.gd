@@ -16,10 +16,18 @@ var _seed := 481516
 var _worker: Thread
 var _worker_key := Vector2i.ZERO
 var _worker_lod := 0
+var _assembly_budget: EarthforgeAssemblyBudget
 var _worker_running := false
 
 signal region_entered(region: Vector2i)
 signal region_exited(region: Vector2i)
+
+func _ready() -> void:
+	_assembly_budget = EarthforgeAssemblyBudget.new()
+	_assembly_budget.name = "AssemblyBudget"
+	_assembly_budget.max_steps_per_frame = 1
+	_assembly_budget.target_budget_ms = 2.0
+	add_child(_assembly_budget)
 
 func configure(world_seed: int) -> void:
 	_seed = world_seed
@@ -62,6 +70,7 @@ func _poll_worker() -> void:
 	region.build_from_surface_data(region_size, _seed, _worker_key, data, _worker_lod)
 	add_child(region)
 	_regions[_worker_key] = region
+	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
 
 func _start_next_job() -> void:
