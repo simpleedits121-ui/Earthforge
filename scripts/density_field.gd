@@ -18,13 +18,13 @@ func configure(seed_value: int, chunk_origin: Vector3, chunk_dimensions: Vector3
 func sample_local(p: Vector3) -> float:
 	var world := origin + p
 	var floor_height := _surface_height(world.x, world.z)
-	var base := floor_height - world.y
+	var base := world.y - floor_height
 	# Broad connected tunnel with deterministic side chambers.
 	var tunnel_center_y := floor_height - 13.0 + sin(world.x * 0.035) * 2.0
 	var tunnel_center_z := sin(world.x * 0.022 + float(world_seed % 97)) * 13.0
 	var tunnel_radius := 4.0 + 0.8 * sin(world.x * 0.07)
 	var tunnel_distance := Vector2(world.y - tunnel_center_y, world.z - tunnel_center_z).length() - tunnel_radius
-	var density := minf(base, tunnel_distance)
+	var density := maxf(base, -tunnel_distance)
 	var key := _cell_key(Vector3i(roundi(p.x / CELL_SIZE), roundi(p.y / CELL_SIZE), roundi(p.z / CELL_SIZE)))
 	if edits.has(key):
 		density = float(edits[key])
