@@ -1,0 +1,352 @@
+extends Node3D
+## EARTHFORGE: playable mobile survival slice.
+## Procedural terrain, exploration, day/night, hunger, thirst, temperature and touch controls.
+
+const WORLD_SIZE := 160.0
+const GRID := 64
+const MOVE_SPEED := 6.0
+const JUMP_VELOCITY := 5.0
+
+var player: CharacterBody3D
+var camera: Camera3D
+var sun: DirectionalLight3D
+var clock := 0.28
+var hunger := 100.0
+var thirst := 100.0
+var warmth := 100.0
+var elapsed := 0.0
+var joy_origin := Vector2.ZERO
+var joy_vector := Vector2.ZERO
+var joy_active := false
+var touch_look_id := -1
+var last_look := Vector2.ZERO
+var status_label: Label
+var time_label: Label
+var hint_label: Label
+var terrain_material: StandardMaterial3D
+var rng := RandomNumberGenerator.new()
+
+func _ready() -> void:
+	rng.seed = 481516
+	_build_environment()
+	_build_terrain()
+	_build_forest()
+	_build_player()
+	_build_hud()
+	_update_sky()
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	clock = fposmod(clock + delta / 360.0, 1.0)
+	hunger = maxf(0.0, hunger - delta * 0.10)
+	thirst = maxf(0.0, thirst - delta * 0.16)
+	var daylight := maxf(0.0, sin(clock * TAU))
+	warmth = clampf(warmth + (daylight - 0.30) * delta * 0.45, 0.0, 100.0)
+	_update_sky()
+	if is_instance_valid(status_label):
+		status_label.text = "FOOD  %03d   WATER  %03d   WARMTH  %03d" % [int(hunger), int(thirst), int(warmth)]
+		time_label.text = "DAYLIGHT  %02d:%02d" % [int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0))]
+	if hunger <= 0.0 or thirst <= 0.0:
+		hint_label.text = "You are fading. Find water and food."
+	elif warmth < 20.0:
+		hint_label.text = "The cold is taking hold. Find shelter or warmth."
+	else:
+		hint_label.text = "Explore • Survive • Build your way forward"
+
+func _physics_process(delta: float) -> void:
+	if not is_instance_valid(player):
+		return
+	var input_dir := Vector2(
+		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
+		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
+	)
+	if joy_vector.length() > 0.12:
+		input_dir = joy_vector
+	input_dir = input_dir.limit_length(1.0)
+	var basis := camera.global_transform.basis
+	var forward := -basis.z
+	var right := basis.x
+	forward.y = 0
+	right.y = 0
+	var direction := (right.normalized() * input_dir.x + forward.normalized() * -input_dir.y).normalized()
+	player.velocity.x = direction.x * MOVE_SPEED
+	player.velocity.z = direction.z * MOVE_SPEED
+	if not player.is_on_floor():
+		player.velocity.y -= 9.8 * delta
+	elif Input.is_action_just_pressed("jump"):
+		player.velocity.y = JUMP_VELOCITY
+	player.move_and_slide()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48:
+				joy_active = true
+				joy_origin = event.position
+				joy_vector = Vector2.ZERO
+			else:
+				touch_look_id = event.index
+				last_look = event.position
+		else:
+			if event.index == touch_look_id:
+				touch_look_id = -1
+			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48:
+				joy_active = false
+				joy_vector = Vector2.ZERO
+	elif event is InputEventScreenDrag:
+		if event.index == touch_look_id:
+			if is_instance_valid(player):
+				player.rotate_y(-event.relative.x * 0.004)
+				camera.rotate_x(-event.relative.y * 0.004)
+				camera.rotation.x = clampf(camera.rotation.x, -1.15, 1.15)
+		elif joy_active:
+			joy_vector = ((event.position - joy_origin) / 70.0).limit_length(1.0)
+
+func _build_environment() -> void:
+	var world_env := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.10, 0.24, 0.38)
+	sky_mat.sky_horizon_color = Color(0.62, 0.73, 0.78)
+	sky_mat.ground_bottom_color = Color(0.07, 0.09, 0.08)
+	sky_mat.ground_horizon_color = Color(0.38, 0.43, 0.37)
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.48, 0.53, 0.56)
+	env.ambient_light_energy = 0.65
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	env.ssr_enabled = false
+	env.ssil_enabled = false
+	world_env.environment = env
+	add_child(world_env)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-42, -28, 0)
+	sun.light_energy = 1.25
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 65.0
+	add_child(sun)
+
+func _height(x: float, z: float) -> float:
+	var broad := sin(x * 0.035) * 3.8 + cos(z * 0.029) * 3.2
+	var ridge := sin((x + z * 0.55) * 0.052) * cos(z * 0.041) * 5.0
+	var detail := sin(x * 0.13 + z * 0.07) * cos(z * 0.11) * 0.65
+	var valley := exp(-pow((x + 22.0) / 15.0, 2.0)) * 2.8
+	return broad + ridge + detail - valley
+
+func _build_terrain() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := WORLD_SIZE / float(GRID)
+	for z in range(GRID + 1):
+		for x in range(GRID + 1):
+			var px := -WORLD_SIZE * 0.5 + x * step
+			var pz := -WORLD_SIZE * 0.5 + z * step
+			var p := Vector3(px, _height(px, pz), pz)
+			var p_right := Vector3(px + 0.3, _height(px + 0.3, pz), pz)
+			var p_back := Vector3(px, _height(px, pz + 0.3), pz + 0.3)
+			var n := (p_back - p).cross(p_right - p).normalized()
+			st.set_normal(n)
+			st.set_uv(Vector2(float(x) / GRID * 12.0, float(z) / GRID * 12.0))
+			st.add_vertex(p)
+	for z in range(GRID):
+		for x in range(GRID):
+			var a := z * (GRID + 1) + x
+			var b := a + 1
+			var c := a + GRID + 1
+			var d := c + 1
+			st.add_index(a); st.add_index(c); st.add_index(b)
+			st.add_index(b); st.add_index(c); st.add_index(d)
+	st.generate_normals()
+	var mesh := st.commit()
+	var terrain := MeshInstance3D.new()
+	terrain.mesh = mesh
+	terrain_material = StandardMaterial3D.new()
+	terrain_material.albedo_color = Color(0.25, 0.34, 0.19)
+	terrain_material.roughness = 1.0
+	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	terrain.material_override = terrain_material
+	add_child(terrain)
+	var body := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	collision.shape = mesh.create_trimesh_shape()
+	body.add_child(collision)
+	add_child(body)
+	# River ribbon: visual landmark and future water-system placeholder.
+	var river := MeshInstance3D.new()
+	var river_mesh := PlaneMesh.new()
+	river_mesh.size = Vector2(13.0, WORLD_SIZE * 0.9)
+	river.mesh = river_mesh
+	var water := StandardMaterial3D.new()
+	water.albedo_color = Color(0.10, 0.34, 0.43, 0.82)
+	water.roughness = 0.22
+	water.metallic = 0.12
+	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	river.material_override = water
+	river.position = Vector3(-22.0, 0.15, 0.0)
+	river.rotation.y = 0.12
+	add_child(river)
+
+func _build_forest() -> void:
+	var trunk_mat := _mat(Color(0.20, 0.12, 0.075))
+	var leaf_mats := [_mat(Color(0.12, 0.25, 0.13)), _mat(Color(0.18, 0.31, 0.16)), _mat(Color(0.23, 0.34, 0.18))]
+	var rock_mat := _mat(Color(0.34, 0.35, 0.32))
+	for i in range(115):
+		var x := rng.randf_range(-74, 74)
+		var z := rng.randf_range(-74, 74)
+		if absf(x + 22.0) < 9.0:
+			continue
+		var y := _height(x, z)
+		var tree := Node3D.new()
+		tree.position = Vector3(x, y, z)
+		tree.rotation.y = rng.randf_range(0, TAU)
+		var trunk := MeshInstance3D.new()
+		var trunk_mesh := CylinderMesh.new()
+		trunk_mesh.top_radius = 0.13
+		trunk_mesh.bottom_radius = 0.23
+		trunk_mesh.height = rng.randf_range(2.8, 4.0)
+		trunk.mesh = trunk_mesh
+		trunk.position.y = trunk_mesh.height * 0.5
+		trunk.material_override = trunk_mat
+		tree.add_child(trunk)
+		var crown := MeshInstance3D.new()
+		var crown_mesh := SphereMesh.new()
+		crown_mesh.radius = rng.randf_range(1.1, 1.7)
+		crown_mesh.height = crown_mesh.radius * 1.8
+		crown.mesh = crown_mesh
+		crown.position.y = trunk_mesh.height * 0.88
+		crown.scale = Vector3(1.0, 1.25, 1.0)
+		crown.material_override = leaf_mats[rng.randi_range(0, leaf_mats.size() - 1)]
+		tree.add_child(crown)
+		add_child(tree)
+	for i in range(45):
+		var x := rng.randf_range(-75, 75)
+		var z := rng.randf_range(-75, 75)
+		var rock := MeshInstance3D.new()
+		var rock_mesh := SphereMesh.new()
+		rock_mesh.radius = rng.randf_range(0.45, 1.2)
+		rock_mesh.height = rock_mesh.radius * 1.2
+		rock.mesh = rock_mesh
+		rock.position = Vector3(x, _height(x, z) + rock_mesh.radius * 0.35, z)
+		rock.scale = Vector3(1.3, 0.75, 1.0)
+		rock.material_override = rock_mat
+		add_child(rock)
+
+func _mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.92
+	return m
+
+func _build_player() -> void:
+	player = CharacterBody3D.new()
+	player.name = "Explorer"
+	player.position = Vector3(0, _height(0, 0) + 3.0, 12)
+	var shape_node := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.38
+	capsule.height = 1.75
+	shape_node.shape = capsule
+	shape_node.position.y = 0.88
+	player.add_child(shape_node)
+	var body_mesh := MeshInstance3D.new()
+	var capsule_mesh := CapsuleMesh.new()
+	capsule_mesh.radius = 0.36
+	capsule_mesh.height = 1.7
+	body_mesh.mesh = capsule_mesh
+	body_mesh.position.y = 0.86
+	body_mesh.material_override = _mat(Color(0.68, 0.39, 0.20))
+	player.add_child(body_mesh)
+	camera = Camera3D.new()
+	camera.position = Vector3(0, 1.55, 0)
+	camera.current = true
+	player.add_child(camera)
+	add_child(player)
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var panel := PanelContainer.new()
+	panel.position = Vector2(18, 18)
+	panel.custom_minimum_size = Vector2(380, 62)
+	var labels := VBoxContainer.new()
+	status_label = Label.new()
+	status_label.add_theme_font_size_override("font_size", 18)
+	time_label = Label.new()
+	time_label.add_theme_font_size_override("font_size", 15)
+	labels.add_child(status_label)
+	labels.add_child(time_label)
+	panel.add_child(labels)
+	layer.add_child(panel)
+	hint_label = Label.new()
+	hint_label.anchor_left = 0.5
+	hint_label.anchor_right = 0.5
+	hint_label.anchor_top = 1.0
+	hint_label.anchor_bottom = 1.0
+	hint_label.offset_left = -260
+	hint_label.offset_right = 260
+	hint_label.offset_top = -58
+	hint_label.offset_bottom = -20
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label.add_theme_font_size_override("font_size", 17)
+	layer.add_child(hint_label)
+	var jump := Button.new()
+	jump.text = "JUMP"
+	jump.anchor_left = 1.0
+	jump.anchor_right = 1.0
+	jump.anchor_top = 1.0
+	jump.anchor_bottom = 1.0
+	jump.offset_left = -130
+	jump.offset_right = -24
+	jump.offset_top = -145
+	jump.offset_bottom = -35
+	jump.pressed.connect(func(): player.velocity.y = JUMP_VELOCITY)
+	layer.add_child(jump)
+	var eat := Button.new()
+	eat.text = "FORAGE"
+	eat.anchor_left = 1.0
+	eat.anchor_right = 1.0
+	eat.anchor_top = 1.0
+	eat.anchor_bottom = 1.0
+	eat.offset_left = -250
+	eat.offset_right = -145
+	eat.offset_top = -112
+	eat.offset_bottom = -35
+	eat.pressed.connect(_forage)
+	layer.add_child(eat)
+	var drink := Button.new()
+	drink.text = "DRINK"
+	drink.anchor_left = 1.0
+	drink.anchor_right = 1.0
+	drink.anchor_top = 1.0
+	drink.anchor_bottom = 1.0
+	drink.offset_left = -365
+	drink.offset_right = -260
+	drink.offset_top = -112
+	drink.offset_bottom = -35
+	drink.pressed.connect(_drink)
+	layer.add_child(drink)
+
+func _forage() -> void:
+	hunger = minf(100.0, hunger + 28.0)
+	hint_label.text = "You gathered edible wild plants. A small meal, not a feast."
+
+func _drink() -> void:
+	if player.global_position.x < -12.0 and absf(player.global_position.x + 22.0) < 12.0:
+		thirst = minf(100.0, thirst + 35.0)
+		hint_label.text = "You drank from the river. Untreated water may carry risk."
+	else:
+		hint_label.text = "Find the river before drinking."
+
+func _update_sky() -> void:
+	if not is_instance_valid(sun):
+		return
+	var angle := clock * TAU
+	sun.rotation.x = -angle
+	var daylight := clampf(sin(angle) * 1.2 + 0.15, 0.04, 1.2)
+	sun.light_energy = daylight
+	sun.light_color = Color(1.0, 0.72, 0.48).lerp(Color(1.0, 0.97, 0.88), clampf(daylight, 0, 1))
+	sun.shadow_enabled = daylight > 0.12
