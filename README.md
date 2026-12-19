@@ -2,21 +2,29 @@
 
 Android-first procedural open-world survival game development project.
 
-## Playable prototype: World Slice 0.1
+## Playable prototype: World Slice 0.2
 
-A first Godot 4.x mobile prototype is now in the repository:
-- `project.godot` — mobile renderer and project configuration.
-- `scenes/main.tscn` — world entry scene.
-- `scripts/world.gd` — procedural terrain, forest, rocks, river ribbon, first-person movement, touch look, virtual movement input, day/night cycle, and basic survival meters.
+The Godot project now boots into a deterministic region-streaming surface prototype:
+- `project.godot` and `scenes/main.tscn` — mobile-renderer project and entry scene.
+- `scripts/world.gd` — first-person controller, touch look/movement, survival HUD, day/night lighting.
+- `scripts/world_streamer.gd` — camera-centred region window, unload distance, and configurable per-frame generation budget.
+- `scripts/terrain_region.gd` — seeded terrain tiles, per-tile collision, valley river ribbon, and deterministic foliage/rocks using MultiMesh instancing.
 
-### Open on Android
+Region size is 64 metres by default. A 3×3 active window is requested around the player; one new region is generated per frame by default. Terrain is generated from the world seed and integer region coordinates, so revisiting a coordinate reproduces its base terrain and prop placement.
+
+## Open on Android
 1. Install/open Godot 4.7.2 Android Editor.
-2. Import this repository as a local Godot project (clone/download the repository first).
+2. Clone/download this repository to local storage and import it as a Godot project.
 3. Open `project.godot` and run the main scene.
-4. Left-side touch drag moves; right-side drag looks; on-screen buttons jump, forage, and drink. Keyboard WASD/arrows and Space are also mapped.
+4. Left-side touch drag moves; right-side drag looks; on-screen buttons jump, forage, and drink. Keyboard WASD/arrows and Space are mapped.
 
-### Prototype status and honest limitations
-This is a playable foundation, not the complete EARTHFORGE world. The terrain is a generated heightfield; the river is a visual ribbon; forage is a prototype action; the water interaction is deliberately simple. There is not yet persistent world streaming, true volumetric caves/digging, inventory/crafting, wildlife AI, weather simulation, save/load, or engineered building. The survival meters are early gameplay scaffolding, not a balanced survival system.
+## Engineering status and limitations
+
+**Implemented in source:** deterministic surface-region generation, camera-centred region activation/unloading, incremental region creation budget, per-region collision, MultiMesh foliage/rocks, continuous valley water ribbon, and player spawn height matched to the terrain function.
+
+**Not yet implemented:** multi-resolution LOD, seam stitching across differing LODs, asynchronous worker-thread generation, region pooling, persistent terrain/structure edits wired into the streamer, true 3D density/SDF caves and digging, inventory/crafting, wildlife AI, climate/weather simulation, and a balanced survival model connected to the environment.
+
+The current region mesh and collision are generated synchronously when a region enters the budget. This is an early streaming foundation, not yet a production-ready infinite-world pipeline. The 60 FPS target must be verified on the Moto G96 with frame-time and thermal measurements; it is not claimed as achieved. Godot runtime parsing and on-device testing have not yet been performed in this workflow.
 
 ## Long-term direction
 - Large continuous streamed world with persistent region changes.
