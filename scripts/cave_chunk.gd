@@ -81,18 +81,19 @@ func _apply_mesh_data(data: Dictionary) -> void:
 	if is_instance_valid(collision_body):
 		collision_body.queue_free()
 	collision_body = StaticBody3D.new()
-	var collision_mesh := ArrayMesh.new()
-	var collision_arrays := []
-	collision_arrays.resize(Mesh.ARRAY_MAX)
-	collision_arrays[Mesh.ARRAY_VERTEX] = collision_vertices
-	var collision_indices := PackedInt32Array()
-	for i in range(0, collision_vertices.size(), 3):
-		collision_indices.append_array(PackedInt32Array([i, i + 1, i + 2]))
-	collision_arrays[Mesh.ARRAY_INDEX] = collision_indices
-	collision_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, collision_arrays)
-	var collision := CollisionShape3D.new()
-	collision.shape = collision_mesh.create_trimesh_shape()
-	collision_body.add_child(collision)
+	if collision_vertices.size() >= 3:
+		var collision_mesh := ArrayMesh.new()
+		var collision_arrays := []
+		collision_arrays.resize(Mesh.ARRAY_MAX)
+		collision_arrays[Mesh.ARRAY_VERTEX] = collision_vertices
+		var collision_indices := PackedInt32Array()
+		for i in range(0, collision_vertices.size(), 3):
+			collision_indices.append_array(PackedInt32Array([i, i + 1, i + 2]))
+		collision_arrays[Mesh.ARRAY_INDEX] = collision_indices
+		collision_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, collision_arrays)
+		var collision := CollisionShape3D.new()
+		collision.shape = collision_mesh.create_trimesh_shape()
+		collision_body.add_child(collision)
 	add_child(collision_body)
 
 static func generate_mesh_bundle(field: EarthforgeDensityField) -> Dictionary:
@@ -109,8 +110,8 @@ static func generate_mesh_data(field: EarthforgeDensityField, sample_step: float
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / sample_step))
-	var ny := int(ceil(float(field.dimensions.y) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
-	var nz := int(ceil(float(field.dimensions.z) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
+	var ny := int(ceil(float(field.dimensions.y) * EarthforgeDensityField.CELL_SIZE / sample_step))
+	var nz := int(ceil(float(field.dimensions.z) * EarthforgeDensityField.CELL_SIZE / sample_step))
 	var sx := nx + 1
 	var sy := ny + 1
 	var samples := PackedFloat32Array()
