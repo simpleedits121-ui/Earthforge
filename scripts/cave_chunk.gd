@@ -1,69 +1,65 @@
 extends MeshInstance3D
 class_name EarthforgeCaveChunk
+## Cave extraction runs on a worker; RenderingServer and physics resources stay on main thread.
 
 var collision_body: StaticBody3D
-## Coarse marching-tetrahedra cave extractor. Samples are cached once per grid vertex.
+var _worker: Thread
+var _worker_running := false
+var _request_version := 0
+var _completed_version := -1
+var _pending_data: Dictionary = {}
 
 const SAMPLE_STEP := 4.0
 const ISO := 0.0
 
-func rebuild(field: EarthforgeDensityField) -> void:
-	if is_instance_valid(collision_body):
-		collision_body.queue_free()
-		collision_body = null
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
-	var ny := int(ceil(float(field.dimensions.y) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
-	var nz := int(ceil(float(field.dimensions.z) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
-	var sx := nx + 1
-	var sy := ny + 1
-	var samples := PackedFloat32Array()
-	samples.resize(sx * sy * (nz + 1))
-	for z in range(nz + 1):
-		for y in range(ny + 1):
-			for x in range(nx + 1):
-				var p := Vector3(float(x), float(y), float(z)) * SAMPLE_STEP
-				samples[_sample_index(x, y, z, sx, sy)] = field.sample_local(p)
+func _process(_delta: float) -> void:
+	if not _worker_running or _worker == null or _worker.is_alive():
+		return
+	var data: Dictionary = _worker.wait_to_finish()
+	_worker = null
+	_worker_running = false
+	if _completed_version != _request_version:
+		return
+	_apply_mesh_data(data)
 
-	var cube_offsets := [
-		Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
-		Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(1, 1, 1), Vector3i(0, 1, 1)
-	]
-	var tetrahedra := [
-		[0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6],
-		[0, 3, 7, 6], [0, 7, 4, 6], [0, 4, 5, 6]
-	]
-	var tetra_edges := [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
-	for z in range(nz):
-		for y in range(ny):
-			for x in range(nx):
-				var points: Array[Vector3] = []
-				var values: Array[float] = []
-				for offset in cube_offsets:
-					var gx: int = x + offset.x
-					var gy: int = y + offset.y
-					var gz: int = z + offset.z
-					points.append(Vector3(float(gx), float(gy), float(gz)) * SAMPLE_STEP)
-					values.append(samples[_sample_index(gx, gy, gz, sx, sy)])
-				for tetra in tetrahedra:
-					var hits: Array[Vector3] = []
-					for edge in tetra_edges:
-						var ia: int = tetra[edge[0]]
-						var ib: int = tetra[edge[1]]
-						var va := values[ia]
-						var vb := values[ib]
-						if (va < ISO and vb >= ISO) or (vb < ISO and va >= ISO):
-							var denom := vb - va
-							var t := 0.5 if absf(denom) < 0.00001 else clampf((ISO - va) / denom, 0.0, 1.0)
-							hits.append(points[ia].lerp(points[ib], t))
-					if hits.size() == 3:
-						_append_triangle(vertices, normals, hits[0], hits[1], hits[2])
-					elif hits.size() == 4:
-						_append_triangle(vertices, normals, hits[0], hits[1], hits[2])
-						_append_triangle(vertices, normals, hits[0], hits[2], hits[3])
+func request_rebuild(field: EarthforgeDensityField) -> void:
+	# Snapshot the editable density field so the worker never races with a later dig operation.
+	var snapshot := EarthforgeDensityField.new()
+	snapshot.configure(field.world_seed, field.origin, field.dimensions)
+	snapshot.import_deltas(field.export_deltas())
+	_request_version += 1
+	if _worker_running and _worker != null:
+		# A running job cannot be safely interrupted. Its result is discarded, then the newest
+		# snapshot is queued for a subsequent request by the caller.
+		_pending_data = {"field": snapshot, "version": _request_version}
+		return
+	_start_worker(snapshot, _request_version)
+
+func _start_worker(field: EarthforgeDensityField, version: int) -> void:
+	_completed_version = version
+	_worker = Thread.new()
+	var err := _worker.start(Callable(EarthforgeCaveChunk, "generate_mesh_data").bind(field))
+	if err == OK:
+		_worker_running = true
+	else:
+		_worker = null
+		push_warning("EARTHFORGE: cave extraction worker failed to start: %s" % error_string(err))
+		_apply_mesh_data(generate_mesh_data(field))
+
+func rebuild(field: EarthforgeDensityField) -> void:
+	# Compatibility entry point; new gameplay code should call request_rebuild().
+	request_rebuild(field)
+
+func _apply_mesh_data(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	var vertices: PackedVector3Array = data.get("vertices", PackedVector3Array())
+	var normals: PackedVector3Array = data.get("normals", PackedVector3Array())
 	if vertices.is_empty():
 		mesh = null
+		if is_instance_valid(collision_body):
+			collision_body.queue_free()
+			collision_body = null
 		return
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -77,16 +73,64 @@ func rebuild(field: EarthforgeDensityField) -> void:
 	material.roughness = 1.0
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material_override = material
+	if is_instance_valid(collision_body):
+		collision_body.queue_free()
 	collision_body = StaticBody3D.new()
 	var collision := CollisionShape3D.new()
 	collision.shape = result.create_trimesh_shape()
 	collision_body.add_child(collision)
 	add_child(collision_body)
 
-func _sample_index(x: int, y: int, z: int, sx: int, sy: int) -> int:
-	return (z * sy + y) * sx + x
+static func generate_mesh_data(field: EarthforgeDensityField) -> Dictionary:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var nx := int(ceil(float(field.dimensions.x) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
+	var ny := int(ceil(float(field.dimensions.y) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
+	var nz := int(ceil(float(field.dimensions.z) * EarthforgeDensityField.CELL_SIZE / SAMPLE_STEP))
+	var sx := nx + 1
+	var sy := ny + 1
+	var samples := PackedFloat32Array()
+	samples.resize(sx * sy * (nz + 1))
+	for z in range(nz + 1):
+		for y in range(ny + 1):
+			for x in range(nx + 1):
+				samples[(z * sy + y) * sx + x] = field.sample_local(Vector3(x, y, z) * SAMPLE_STEP)
+	var offsets := [
+		Vector3i(0, 0, 0), Vector3i(1, 0, 0), Vector3i(1, 1, 0), Vector3i(0, 1, 0),
+		Vector3i(0, 0, 1), Vector3i(1, 0, 1), Vector3i(1, 1, 1), Vector3i(0, 1, 1)
+	]
+	var tetrahedra := [[0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6], [0, 3, 7, 6], [0, 7, 4, 6], [0, 4, 5, 6]]
+	var edges := [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]
+	for z in range(nz):
+		for y in range(ny):
+			for x in range(nx):
+				var points: Array[Vector3] = []
+				var values: Array[float] = []
+				for offset in offsets:
+					var gx: int = x + offset.x
+					var gy: int = y + offset.y
+					var gz: int = z + offset.z
+					points.append(Vector3(gx, gy, gz) * SAMPLE_STEP)
+					values.append(samples[(gz * sy + gy) * sx + gx])
+				for tetra in tetrahedra:
+					var hits: Array[Vector3] = []
+					for edge in edges:
+						var ia: int = tetra[edge[0]]
+						var ib: int = tetra[edge[1]]
+						var va: float = values[ia]
+						var vb: float = values[ib]
+						if (va < ISO and vb >= ISO) or (vb < ISO and va >= ISO):
+							var denom := vb - va
+							var t := 0.5 if absf(denom) < 0.00001 else clampf((ISO - va) / denom, 0.0, 1.0)
+							hits.append(points[ia].lerp(points[ib], t))
+					if hits.size() == 3:
+						_append_triangle_data(vertices, normals, hits[0], hits[1], hits[2])
+					elif hits.size() == 4:
+						_append_triangle_data(vertices, normals, hits[0], hits[1], hits[2])
+						_append_triangle_data(vertices, normals, hits[0], hits[2], hits[3])
+	return {"vertices": vertices, "normals": normals}
 
-func _append_triangle(vertices: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
+static func _append_triangle_data(vertices: PackedVector3Array, normals: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
 	var normal := (b - a).cross(c - a).normalized()
 	if normal.length_squared() < 0.0001:
 		return
@@ -96,3 +140,9 @@ func _append_triangle(vertices: PackedVector3Array, normals: PackedVector3Array,
 	normals.append(normal)
 	normals.append(normal)
 	normals.append(normal)
+
+func _exit_tree() -> void:
+	if _worker_running and _worker != null:
+		_worker.wait_to_finish()
+		_worker = null
+		_worker_running = false
