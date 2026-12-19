@@ -31,7 +31,7 @@ static func generate_surface_data(size: float, seed_value: int, region_coord: Ve
 	grid = maxi(4, grid)
 	var step := size / float(grid)
 	for z in range(grid + 1):
-		for x in range(GRID + 1):
+		for x in range(grid + 1):
 			var wx := float(region_coord.x) * size + float(x) * step
 			var wz := float(region_coord.y) * size + float(z) * step
 			var h := _height_seed(wx, wz, seed_value)
@@ -45,10 +45,10 @@ static func generate_surface_data(size: float, seed_value: int, region_coord: Ve
 			elif h > 4.0:
 				color = Color(0.28, 0.35, 0.20)
 			colors.append(color)
-			uvs.append(Vector2(float(x) / grid * 8.0, float(z) / GRID * 8.0))
+			uvs.append(Vector2(float(x) / grid * 8.0, float(z) / grid * 8.0))
 	for z in range(grid):
-		for x in range(GRID):
-			var a := z * (GRID + 1) + x
+		for x in range(grid):
+			var a := z * (grid + 1) + x
 			var b := a + 1
 			var c := a + grid + 1
 			var d := c + 1
@@ -91,6 +91,32 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
 	add_child(body)
+	# Vertical skirts hide small cracks where adjacent regions use different LOD grids.
+	var grid := int(data.get("grid", GRID))
+	var vertices: PackedVector3Array = data["vertices"]
+	var edges: Array[PackedVector3Array] = []
+	var north := PackedVector3Array()
+	var south := PackedVector3Array()
+	var west := PackedVector3Array()
+	var east := PackedVector3Array()
+	for i in range(grid + 1):
+		north.append(vertices[i])
+		south.append(vertices[grid * (grid + 1) + i])
+		west.append(vertices[i * (grid + 1)])
+		east.append(vertices[i * (grid + 1) + grid])
+	edges.append_array([north, south, west, east])
+	for edge in edges:
+		var skirt_data := EarthforgeTerrainLOD.build_edge_skirts(edge)
+		var skirt_arrays := []
+		skirt_arrays.resize(Mesh.ARRAY_MAX)
+		skirt_arrays[Mesh.ARRAY_VERTEX] = skirt_data["vertices"]
+		skirt_arrays[Mesh.ARRAY_INDEX] = skirt_data["indices"]
+		var skirt_mesh := ArrayMesh.new()
+		skirt_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, skirt_arrays)
+		var skirt_node := MeshInstance3D.new()
+		skirt_node.mesh = skirt_mesh
+		skirt_node.material_override = material
+		add_child(skirt_node)
 
 func build_extras() -> void:
 	_build_water()
