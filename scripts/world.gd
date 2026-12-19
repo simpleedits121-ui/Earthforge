@@ -27,6 +27,7 @@ var terrain_material: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
 var performance_governor: EarthforgePerformanceGovernor
 var performance_label: Label
+var quality_shadow_enabled := true
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -144,7 +145,8 @@ func _build_performance_governor() -> void:
 func _apply_quality_tier(tier: int, _label: String) -> void:
 	if not is_instance_valid(sun):
 		return
-	sun.shadow_enabled = tier >= 1
+	quality_shadow_enabled = tier >= 1
+	sun.shadow_enabled = quality_shadow_enabled
 	sun.directional_shadow_max_distance = [24.0, 42.0, 65.0][tier]
 
 func _build_environment() -> void:
@@ -421,4 +423,4 @@ func _update_sky() -> void:
 	var daylight := clampf(sin(angle) * 1.2 + 0.15, 0.04, 1.2)
 	sun.light_energy = daylight
 	sun.light_color = Color(1.0, 0.72, 0.48).lerp(Color(1.0, 0.97, 0.88), clampf(daylight, 0, 1))
-	sun.shadow_enabled = daylight > 0.12
+	sun.shadow_enabled = quality_shadow_enabled and daylight > 0.12
