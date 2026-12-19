@@ -21,6 +21,11 @@ func _run() -> void:
 		if absf(shared_near[fine_index].y - shared_east[coarse_index].y) > 0.0001:
 			failures += _fail("east/west shared-edge height mismatch")
 			break
+	var lod_region := EarthforgeTerrainRegion.new()
+	lod_region.build_from_surface_data(64.0, 481516, Vector2i(0, 0), near, 2)
+	if lod_region.lod_level != 2:
+		failures += _fail("terrain region did not retain generated LOD level")
+	lod_region.free()
 	if EarthforgeTerrainLOD.grid_for_level(0) != 48 or EarthforgeTerrainLOD.grid_for_level(3) != 6:
 		failures += _fail("LOD grid selection")
 	if EarthforgeTerrainLOD.constrain_to_neighbours(3, [0]) != 1:
