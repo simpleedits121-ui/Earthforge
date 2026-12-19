@@ -1,0 +1,45 @@
+extends SceneTree
+## Run with: godot --headless --path . --script res://tests/earthforge_smoke_test.gd
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var failures := 0
+	var near := EarthforgeTerrainRegion.generate_surface_data(64.0, 481516, Vector2i(0, 0), 48)
+	var east := EarthforgeTerrainRegion.generate_surface_data(64.0, 481516, Vector2i(1, 0), 24)
+	if near["vertices"].size() != 49 * 49:
+		failures += _fail("near LOD vertex count")
+	if east["vertices"].size() != 25 * 25:
+		failures += _fail("mid LOD vertex count")
+	var shared_near: PackedVector3Array = near["vertices"]
+	var shared_east: PackedVector3Array = east["vertices"]
+	# Shared world edge must evaluate the same deterministic height at common sample positions.
+	for i in range(25):
+		var fine_index := i * 2 * 49 + 48
+		var coarse_index := i * 25
+		if absf(shared_near[fine_index].y - shared_east[coarse_index].y) > 0.0001:
+			failures += _fail("east/west shared-edge height mismatch")
+			break
+	if EarthforgeTerrainLOD.grid_for_level(0) != 48 or EarthforgeTerrainLOD.grid_for_level(3) != 6:
+		failures += _fail("LOD grid selection")
+	var field := EarthforgeDensityField.new()
+	field.configure(481516, Vector3(0.0, -48.0, 0.0), Vector3i(32, 24, 32))
+	var before := field.export_deltas().size()
+	var changed := field.carve_sphere(Vector3(24.0, 35.0, 24.0), 3.5)
+	if changed <= 0 or field.export_deltas().size() <= before:
+		failures += _fail("cave carve delta")
+	var cave := EarthforgeCaveChunk.new()
+	cave.rebuild(field)
+	if cave.mesh == null:
+		failures += _fail("cave mesh extraction")
+	cave.free()
+	if failures == 0:
+		print("EARTHFORGE SMOKE TESTS PASSED")
+	else:
+		push_error("EARTHFORGE SMOKE TESTS FAILED: %d" % failures)
+	quit(failures)
+
+func _fail(message: String) -> int:
+	push_error(message)
+	return 1
