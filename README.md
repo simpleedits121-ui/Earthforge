@@ -14,7 +14,7 @@ The current Godot source contains:
 - A prototype DIG action that edits the loaded region's density field and rebuilds its cave mesh.
 - Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
-- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, cave carving and cave mesh creation.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection, cave carving, cave mesh creation and JSON-backed cave-delta persistence round trips.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
