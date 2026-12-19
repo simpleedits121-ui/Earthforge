@@ -6,7 +6,7 @@ Android-first procedural open-world survival game development project.
 
 The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
-- Four distance-selected terrain grid resolutions (48, 24, 12, 6) with edge skirts.
+- Four distance-selected terrain grid resolutions (48, 24, 12, 6) with edge skirts; newly streamed cardinal neighbours are constrained to at most one LOD step (2:1 grid ratio) where their existing neighbours allow it.
 - Main-thread terrain mesh/collision creation and a queued secondary assembly path.
 - Frame-budgeted water/foliage and cave-mesh jobs (one queued step per frame).
 - A deterministic signed-density underground field with a tunnel corridor and spherical carve edits.
@@ -27,7 +27,7 @@ The current Godot source contains:
    `godot --headless --path . --script res://tests/earthforge_smoke_test.gd`
 
 ## Honest technical boundaries
-- LOD uses distance-selected grids and skirts, not full neighbour-aware transition stitching or morphing. Shared terrain heights are deterministic; the test script checks matching samples along a shared edge.
+- LOD uses distance-selected grids, cardinal-neighbour 2:1 constraints and skirts, but not full transition stitching or morphing. Constraints are applied when a region is generated and are not globally rebalanced after later streaming changes; skirts remain the crack-hiding fallback. Shared terrain heights are deterministic; the test script checks matching samples along a shared edge and LOD constraint rules.
 - Cave visual extraction remains a coarse 4 m marching-tetrahedra prototype; collision uses an 8 m sample step to reduce physics geometry. Mesh and collision resource creation still occur on the main thread and may cause a frame spike; collision simplification can also miss narrow features.
 - DIG edits underground density, but does not yet remove surface terrain above the cave or provide a full mining/building toolset.
 - Region delta storage persists cave edits. Terrain deformation and structure placement are not yet wired to gameplay.
@@ -35,7 +35,7 @@ The current Godot source contains:
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
 ## Next engineering targets
-Incremental cave mesh upload/collision scheduling, neighbour-aware LOD stitching, surface terrain edits and collision rebuild, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
+Incremental cave mesh upload/collision scheduling, full neighbour-aware LOD transition stitching and dynamic LOD rebalancing, surface terrain edits and collision rebuild, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.
