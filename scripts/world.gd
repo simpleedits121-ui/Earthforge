@@ -24,6 +24,8 @@ var elapsed := 0.0
 var joy_origin := Vector2.ZERO
 var joy_vector := Vector2.ZERO
 var joy_active := false
+var joystick_knob: Control
+var joystick_center := Vector2.ZERO
 var touch_look_id := -1
 var last_look := Vector2.ZERO
 var status_label: Label
@@ -106,12 +108,14 @@ func _physics_process(delta: float) -> void:
 	if joy_vector.length() > 0.12:
 		input_dir = joy_vector
 	input_dir = input_dir.limit_length(1.0)
-	var basis := camera.global_transform.basis
-	var forward := -basis.z
-	var right := basis.x
-	forward.y = 0
-	right.y = 0
+	var forward := -player.global_transform.basis.z
+	var right := player.global_transform.basis.x
+	forward.y = 0.0
+	right.y = 0.0
 	var direction := (right.normalized() * input_dir.x + forward.normalized() * -input_dir.y).normalized()
+	if direction.length_squared() > 0.001:
+		var target_yaw := atan2(-direction.x, -direction.z)
+		player.rotation.y = lerp_angle(player.rotation.y, target_yaw, minf(delta * 10.0, 1.0))
 	var wants_sprint := (sprint_toggle or Input.is_action_pressed("sprint")) and input_dir.length() > 0.15 and stamina > 1.0
 	var movement_speed := SPRINT_SPEED if wants_sprint else MOVE_SPEED
 	if wants_sprint:
@@ -125,14 +129,16 @@ func _physics_process(delta: float) -> void:
 	elif Input.is_action_just_pressed("jump"):
 		player.velocity.y = JUMP_VELOCITY
 	player.move_and_slide()
+	camera.look_at(player.global_position + Vector3(0.0, 1.15, 0.0), Vector3.UP)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48:
 				joy_active = true
-				joy_origin = event.position
-				joy_vector = Vector2.ZERO
+				joy_origin = joystick_center if joystick_center != Vector2.ZERO else event.position
+				joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
+				_update_joystick_visual()
 			else:
 				touch_look_id = event.index
 				last_look = event.position
@@ -142,6 +148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48:
 				joy_active = false
 				joy_vector = Vector2.ZERO
+				_update_joystick_visual()
 	elif event is InputEventScreenDrag:
 		if event.index == touch_look_id:
 			if is_instance_valid(player):
@@ -149,7 +156,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				camera.rotate_x(-event.relative.y * 0.004)
 				camera.rotation.x = clampf(camera.rotation.x, -1.15, 1.15)
 		elif joy_active:
-			joy_vector = ((event.position - joy_origin) / 70.0).limit_length(1.0)
+			joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
+			_update_joystick_visual()
 
 func _setup_input() -> void:
 	_bind_key("move_forward", KEY_W)
@@ -387,15 +395,29 @@ func _build_player() -> void:
 	body_mesh.mesh = capsule_mesh
 	body_mesh.position.y = 0.86
 	body_mesh.material_override = _mat(Color(0.68, 0.39, 0.20))
-	# First-person camera sits inside the capsule; hide the local body to prevent
-	# the large near-camera polygon/black occlusion seen on device.
-	body_mesh.visible = false
+	body_mesh.visible = true
 	player.add_child(body_mesh)
 	camera = Camera3D.new()
-	camera.position = Vector3(0, 1.55, 0)
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.25
+	head_mesh.height = 0.5
+	head.mesh = head_mesh
+	head.position = Vector3(0.0, 1.88, 0.0)
+	head.material_override = _mat(Color(0.72, 0.48, 0.34))
+	player.add_child(head)
+	var pack := MeshInstance3D.new()
+	var pack_mesh := BoxMesh.new()
+	pack_mesh.size = Vector3(0.48, 0.58, 0.22)
+	pack.mesh = pack_mesh
+	pack.position = Vector3(0.0, 1.02, 0.27)
+	pack.material_override = _mat(Color(0.16, 0.22, 0.16))
+	player.add_child(pack)
+	camera.position = Vector3(0.0, 2.65, 5.8)
+	camera.rotation.x = deg_to_rad(-13.0)
 	camera.current = true
-	camera.fov = 82.0
-	camera.far = 650.0
+	camera.fov = 72.0
+	camera.far = 420.0
 	player.add_child(camera)
 	add_child(player)
 
@@ -432,6 +454,36 @@ func _build_hud() -> void:
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.add_theme_font_size_override("font_size", 17)
 	layer.add_child(hint_label)
+	var pad := Panel.new()
+	pad.name = "MovementJoystick"
+	pad.position = Vector2(34, -224)
+	pad.anchor_top = 1.0
+	pad.anchor_bottom = 1.0
+	pad.size = Vector2(176, 176)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_theme_stylebox_override("panel", _joystick_style(Color(0.08, 0.12, 0.13, 0.34), Color(0.85, 0.91, 0.82, 0.48)))
+	layer.add_child(pad)
+	var knob := Panel.new()
+	knob.position = Vector2(54, 54)
+	knob.size = Vector2(68, 68)
+	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	knob.add_theme_stylebox_override("panel", _joystick_style(Color(0.55, 0.68, 0.52, 0.78), Color(0.92, 0.96, 0.86, 0.9)))
+	pad.add_child(knob)
+	joystick_knob = knob
+	joystick_center = Vector2(122, get_viewport().get_visible_rect().size.y - 136)
+	var control_hint := Label.new()
+	control_hint.text = "MOVE ◀ ▲ ▼ ▶     DRAG RIGHT SIDE TO ROTATE / LOOK"
+	control_hint.anchor_left = 0.5
+	control_hint.anchor_right = 0.5
+	control_hint.anchor_top = 1.0
+	control_hint.anchor_bottom = 1.0
+	control_hint.offset_left = -250
+	control_hint.offset_right = 250
+	control_hint.offset_top = -92
+	control_hint.offset_bottom = -66
+	control_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	control_hint.add_theme_font_size_override("font_size", 12)
+	layer.add_child(control_hint)
 	live_update_manager = EarthforgeLiveUpdateManager.new()
 	add_child(live_update_manager)
 	live_update_manager.status_changed.connect(func(message: String):
@@ -513,6 +565,22 @@ func _build_hud() -> void:
 	var sprint := _make_action_button(layer, "SPRINT", Vector2(-250, -305), Vector2(-145, -235), _toggle_sprint)
 	var rest := _make_action_button(layer, "REST", Vector2(-365, -305), Vector2(-260, -235), _rest_at_camp)
 	_make_action_button(layer, "BLENDER", Vector2(-145, -305), Vector2(-24, -235), _export_blender_snapshot)
+
+func _joystick_style(fill: Color, border_color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border_color
+	style.set_border_width_all(2)
+	style.corner_radius_top_left = 90
+	style.corner_radius_top_right = 90
+	style.corner_radius_bottom_left = 90
+	style.corner_radius_bottom_right = 90
+	return style
+
+func _update_joystick_visual() -> void:
+	if not is_instance_valid(joystick_knob):
+		return
+	joystick_knob.position = Vector2(54, 54) + joy_vector * 42.0
 
 func _export_blender_snapshot() -> void:
 	if not is_instance_valid(hint_label):
