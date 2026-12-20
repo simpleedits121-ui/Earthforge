@@ -8,6 +8,11 @@ var _server := UDPServer.new()
 var _peer: PacketPeerUDP
 var _log: FileAccess
 var _sample_elapsed := 0.0
+var _sample_frame_time := 0.0
+var _sample_frame_count := 0
+var _session_id := ""
+var _project_name := ""
+var _project_id := ""
 var _listen_error := OK
 var _test_session_active := false
 var _test_session_started_at := 0.0
@@ -18,10 +23,12 @@ func _ready() -> void:
 	if _log != null:
 		_log.seek_end()
 	_listen_error = _server.listen(UDP_PORT, "127.0.0.1")
+	_project_name = str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))
+	_project_id = str(hash(ProjectSettings.globalize_path("res://")))
 	_write_event("monitor_started", {
-		"project_name": str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game")),
 		"project_version": str(ProjectSettings.get_setting("application/config/version", "unspecified")),
-		"godot_version": Engine.get_version_info(),
+		"engine": "godot",
+		"engine_version": Engine.get_version_info(),
 		"udp_port": UDP_PORT,
 		"listen_error": _listen_error
 	})
@@ -34,11 +41,18 @@ func _process(delta: float) -> void:
 		while _peer.get_available_packet_count() > 0:
 			_handle_command(_peer.get_packet().get_string_from_utf8())
 	_sample_elapsed += delta
+	_sample_frame_time += delta
+	_sample_frame_count += 1
 	if _sample_elapsed >= 1.0:
+		var sample_duration := _sample_elapsed
+		var average_frame_time := (_sample_frame_time * 1000.0) / float(maxi(1, _sample_frame_count))
 		_sample_elapsed = 0.0
+		_sample_frame_time = 0.0
+		_sample_frame_count = 0
 		var values := {
 			"fps": Engine.get_frames_per_second(),
-			"frame_time_ms": delta * 1000.0,
+			"average_frame_time_ms": average_frame_time,
+			"sample_duration_seconds": sample_duration,
 			"static_memory_bytes": Performance.get_monitor(Performance.MEMORY_STATIC),
 			"object_count": Performance.get_monitor(Performance.OBJECT_COUNT),
 			"node_count": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
@@ -54,8 +68,9 @@ func _handle_command(command: String) -> void:
 		"start_test_session":
 			if not _test_session_active:
 				_test_session_active = true
+				_session_id = str(Time.get_unix_time_from_system()) + "-" + str(randi())
 				_test_session_started_at = Time.get_unix_time_from_system()
-				_write_event("test_session_started", {"project_name": str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))})
+				_write_event("test_session_started", {})
 		"stop_test_session":
 			if _test_session_active:
 				var duration := Time.get_unix_time_from_system() - _test_session_started_at
@@ -75,8 +90,13 @@ func _write_event(event_name: String, values: Dictionary = {}) -> void:
 	if _log == null:
 		return
 	var record := values.duplicate(true)
+	record["schema_version"] = 1
 	record["event"] = event_name
 	record["unix_time"] = Time.get_unix_time_from_system()
+	record["project_id"] = _project_id
+	record["project_name"] = _project_name
+	if not _session_id.is_empty():
+		record["session_id"] = _session_id
 	_log.store_line(JSON.stringify(record))
 	_log.flush()
 

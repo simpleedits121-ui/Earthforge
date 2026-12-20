@@ -22,15 +22,11 @@ A reusable Godot add-on for EARTHFORGE and other Godot games. It is isolated fro
 Each Godot project has its own `user://` data location, so the logs are normally separated by project. Confirm this on the target Android device before relying on it.
 
 ## Error reporting from game scripts
-Where useful, a game script can call:
+Where useful, a game script can call the autoload by its configured node name:
 ```gdscript
-if Engine.has_singleton("EarthforgeAIMonitor"):
-    EarthforgeAIMonitor.report_error("Inventory item missing", "InventoryUI.gd")
-```
-For this autoload, the node is accessed by its configured name rather than Engine singleton registry; use:
-```gdscript
-if get_tree().root.has_node("EarthforgeAIMonitor"):
-    get_tree().root.get_node("EarthforgeAIMonitor").report_error("Inventory item missing", "InventoryUI.gd")
+var monitor := get_node_or_null("/root/EarthforgeAIMonitor")
+if monitor != null:
+    monitor.report_error("Inventory item missing", "InventoryUI.gd")
 ```
 
 ## What about games made with other engines?
@@ -38,7 +34,7 @@ This add-on is Godot-specific. Unity, Unreal, native Android games and APKs need
 - Unity: C# diagnostics/performance collector and Editor window.
 - Unreal: C++/Blueprint diagnostics adapter and Editor utility panel.
 - Android APK / other games: external test harness using Android screen capture, logcat and supported input automation. Access and automation depend on Android permissions and the target app.
-All adapters should emit the same normalized test-report format so ChatGPT can compare runs across engines.
+All adapters should emit the shared event envelope defined in [REPORT_SCHEMA.md](REPORT_SCHEMA.md), so reports can be compared across engines.
 
 ## ChatGPT connection and limits
 The connected GitHub integration can inspect repository files and prepare reviewed commits/PRs. It does not directly read the phone's running game, stream the editor screen, or sync local files automatically. Share the copied test report or screenshot in ChatGPT for analysis. A truly live bridge needs an authenticated relay and a device-side client; do not embed long-lived API/GitHub secrets in a game project or expose an unauthenticated filesystem writer.
