@@ -20,7 +20,7 @@ Open this folder as a Gradle Android project with JDK 17 and Android SDK Platfor
 
 Expected output: app/build/outputs/apk/debug/app-debug.apk.
 
-No APK binary is committed here. The source scaffold has not yet been compiled or run on the target phone.
+A GitHub Actions workflow builds the debug APK on pushes to this feature branch and exposes it as the `game-test-cockpit-debug-apk` workflow artifact. The source has not yet been compiled or run on the target phone in this development session.
 
 ## Important limitations
 
