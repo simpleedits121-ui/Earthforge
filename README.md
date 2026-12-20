@@ -47,3 +47,7 @@ Active-slot UI and deletion/backup management, richer world-seed migration tooli
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.
+
+
+### Android installation identity
+All prototype APKs use the permanent application ID `com.simpleedits121.earthforge.recovery` and the same development signing certificate stored at `signing/earthforge-debug.keystore`. This is a public, development-only signing key so repeat CI builds can update the installed prototype without Android signature conflicts. Do not use this key for a production release. The Android CI increments `version/code` on every workflow run. If an older APK with a different certificate is already installed under this application ID, uninstall that one once before installing the stable-signed build; future builds will share the stable certificate.

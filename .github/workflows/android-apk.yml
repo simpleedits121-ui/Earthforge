@@ -55,6 +55,12 @@ jobs:
       - name: Run EARTHFORGE smoke tests
         run: godot --headless --path . --script res://tests/earthforge_smoke_test.gd
 
+      - name: Set monotonically increasing Android version code
+        run: |
+          set -euo pipefail
+          sed -i "s/^version\/code=.*/version\/code=${GITHUB_RUN_NUMBER}/" export_presets.cfg
+          grep "^version/code=" export_presets.cfg
+
       - name: Export installable Android ARM64 APK
         env:
           ANDROID_HOME: ${{ env.ANDROID_HOME }}
