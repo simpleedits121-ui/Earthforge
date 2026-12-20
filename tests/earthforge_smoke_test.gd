@@ -35,7 +35,7 @@ func _run() -> void:
 
 	# Phase 2 regression: the capsule's lower end must align with the player foot origin.
 	var world_script: Script = load("res://scripts/world.gd")
-	var world_probe: Node3D = world_script.new()
+	var world_probe = world_script.new()
 	world_probe._build_player()
 	var probe_player: CharacterBody3D = world_probe.player
 	var probe_shape := probe_player.get_node("CollisionShape3D") as CollisionShape3D
