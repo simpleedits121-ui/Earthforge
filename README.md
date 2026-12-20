@@ -16,9 +16,9 @@ The current Godot source contains:
 - Marching-tetrahedra extraction with a cached density lattice: each grid vertex is sampled once instead of being repeatedly sampled by adjacent cubes.
 - Separate worker-generated cave visual and coarser collision meshes; the collision extraction uses twice the visual sample spacing to reduce physics geometry cost. Empty collision output now leaves no empty StaticBody or CollisionShape in the scene.
 - Generated cave collision and a prototype DIG action.
-- Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
+- Versioned region delta storage; cave-cell deltas load and save with region lifecycle. Dirty writes now hydrate the existing region payload first, so updating terrain, structures or caves cannot erase edits stored in another category; incompatible versions and mismatched region coordinates are rejected safely.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
-- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry and empty-collision physics-body handling, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry and empty-collision physics-body handling, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips and multi-category merge preservation.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
@@ -31,7 +31,7 @@ The current Godot source contains:
 - LOD uses distance-selected grids, cardinal-neighbour LOD balancing and skirts, but not full transition stitching or morphing. Conflicting neighbour levels are resolved by minimizing the worst LOD gap; if neighbours differ by more than one step, a perfect local constraint is mathematically impossible until surrounding regions rebalance. Skirts remain the crack-hiding fallback. Shared terrain heights are deterministic; the test script checks matching samples along a shared edge and LOD constraint rules.
 - Cave visual extraction remains a coarse 4 m marching-tetrahedra prototype; collision uses an 8 m sample step to reduce physics geometry. Mesh and collision resource creation still occur on the main thread and may cause a frame spike; collision simplification can also miss narrow features.
 - DIG edits underground density, but does not yet remove surface terrain above the cave or provide a full mining/building toolset.
-- Region delta storage persists cave edits. Terrain deformation and structure placement are not yet wired to gameplay.
+- Region delta storage now preserves independent terrain, structure and cave categories across successive writes. Terrain deformation and structure placement are not yet wired to gameplay.
 - Quality scaling is FPS-driven and not thermal-aware. 60 FPS remains a target, not a measured claim.
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 

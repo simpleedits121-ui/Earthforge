@@ -110,6 +110,16 @@ func _run() -> void:
 	var loaded_cells: Dictionary = loaded_caves.get("cells", {})
 	if loaded_cells != expected_cells:
 		failures += _fail("region cave delta round trip")
+	# Editing a second category after loading an existing region must preserve
+	# the first category instead of replacing the complete region payload.
+	writer.mark_dirty(region_key, "structures", "placed", {"count": 2})
+	if not writer.save_region(region_key):
+		failures += _fail("multi-category region delta save")
+	var merged := reader.get_delta(region_key)
+	if merged.get("caves", {}).get("cells", {}) != expected_cells:
+		failures += _fail("region save erased previously persisted cave edits")
+	if merged.get("structures", {}).get("placed", {}).get("count", 0) != 2:
+		failures += _fail("region save lost newly persisted structure edits")
 	var save_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/region_%d_%d.delta.json" % [test_world_id, region_key.x, region_key.y])
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)

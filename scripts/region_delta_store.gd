@@ -8,9 +8,14 @@ const ROOT := "user://earthforge/worlds"
 var _dirty: Dictionary = {}
 
 func mark_dirty(region: Vector2i, category: String, key: String, value: Variant) -> void:
+	if not ["terrain", "structures", "caves"].has(category):
+		push_warning("EARTHFORGE: ignored unknown delta category '%s'" % category)
+		return
 	var id := _region_id(region)
+	# Seed the dirty cache from disk before changing one field. Otherwise a later
+	# save would replace the whole region payload and silently erase other edits.
 	if not _dirty.has(id):
-		_dirty[id] = {"terrain": {}, "structures": {}, "caves": {}}
+		_dirty[id] = _load_disk_delta(region)
 	var bucket: Dictionary = _dirty[id].get(category, {})
 	bucket[key] = value
 	_dirty[id][category] = bucket
@@ -19,17 +24,32 @@ func get_delta(region: Vector2i) -> Dictionary:
 	var id := _region_id(region)
 	if _dirty.has(id):
 		return _dirty[id].duplicate(true)
+	return _load_disk_delta(region)
+
+func _load_disk_delta(region: Vector2i) -> Dictionary:
+	var empty := {"terrain": {}, "structures": {}, "caves": {}}
 	var path := _path(region)
 	if not FileAccess.file_exists(path):
-		return {"terrain": {}, "structures": {}, "caves": {}}
+		return empty
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		return {}
+		return empty
 	var parsed = JSON.parse_string(file.get_as_text())
 	if not parsed is Dictionary or int(parsed.get("version", -1)) != VERSION:
-		return {}
+		push_warning("EARTHFORGE: ignored incompatible region delta at %s" % path)
+		return empty
+	if parsed.get("region", []) != [region.x, region.y]:
+		push_warning("EARTHFORGE: ignored region delta with mismatched coordinates")
+		return empty
 	var payload = parsed.get("delta", {})
-	return payload if payload is Dictionary else {}
+	if not payload is Dictionary:
+		return empty
+	var result := empty.duplicate(true)
+	for category in ["terrain", "structures", "caves"]:
+		var bucket = payload.get(category, {})
+		if bucket is Dictionary:
+			result[category] = bucket.duplicate(true)
+	return result
 
 func save_region(region: Vector2i) -> bool:
 	var delta := get_delta(region)
