@@ -95,8 +95,6 @@ func _handle_command(command: String) -> void:
 			_write_event("unknown_command", {"value": command})
 
 func _write_event(event_name: String, values: Dictionary = {}) -> void:
-	if _log == null:
-		return
 	var record := values.duplicate(true)
 	record["schema_version"] = 1
 	record["event"] = event_name
@@ -106,8 +104,10 @@ func _write_event(event_name: String, values: Dictionary = {}) -> void:
 	if not _session_id.is_empty():
 		record["session_id"] = _session_id
 	var encoded := JSON.stringify(record)
-	_log.store_line(encoded)
-	_log.flush()
+	# The cockpit bridge must remain usable even if the optional local log cannot be opened.
+	if _log != null:
+		_log.store_line(encoded)
+		_log.flush()
 	_cockpit_peer.put_packet(encoded.to_utf8_buffer())
 
 func _exit_tree() -> void:
