@@ -1,28 +1,23 @@
-# EARTHFORGE AI Cockpit (prototype)
+# EARTHFORGE AI Cockpit
 
-This add-on is isolated under `addons/earthforge_ai`. It does not alter terrain generation, world streaming, cave simulation, or gameplay scripts.
+This add-on is isolated under `addons/earthforge_ai`; it does not modify terrain generation or gameplay systems.
+
+## Included
+- Editor dock with runtime diagnostic display and copy action.
+- Runtime telemetry: FPS, frame-time sample, static memory, object count and node count.
+- Local UDP commands to reload the running scene and capture a game viewport screenshot.
+- AI proposal review queue with explicit Approve/Reject controls and backup before applying approved text-file replacements.
 
 ## Enable
+The branch's `project.godot` registers the runtime monitor as an autoload and enables this editor plugin. Open the project in Godot and check Project > Project Settings > Plugins if the dock is not visible.
 
-1. Open the EARTHFORGE project in Godot.
-2. Open Project > Project Settings > Plugins.
-3. Enable **EARTHFORGE AI Cockpit**.
-4. Add an Autoload named `EarthforgeAIMonitor` pointing to `res://addons/earthforge_ai/runtime_monitor.gd`.
-5. Run the game. The editor dock will display telemetry written to `user://earthforge_ai/diagnostics.jsonl`.
+## AI proposal queue
+See [BRIDGE_CONTRACT.md](BRIDGE_CONTRACT.md). An external bridge writes `res://.earthforge_ai/pending_proposal.json`; the dock polls it and waits for user approval. Rejected proposals are archived without changing project files. Approved proposals are backed up first.
 
-## Included now
-
-- Editor dock with diagnostic log view and copy-report action.
-- Runtime telemetry: FPS, frame time sample, static memory, object count and node count.
-- Explicit error reporting API: `EarthforgeAIMonitor.report_error(message, context)`.
-- Loopback UDP commands from the editor dock to the running game: reload the current scene and capture a viewport screenshot.
-- No automatic code edits. Future AI-generated changes must be reviewed and explicitly approved.
-
-## Limits / next integration
-
-- This is not yet a ChatGPT connection or continuous editor-screen streaming. It provides the local runtime diagnostics/control foundation.
-- The screenshot is saved to `user://earthforge_ai/latest_viewport.png`; it is not automatically transmitted to ChatGPT.
-- Engine errors are not globally intercepted by this GDScript monitor; call `report_error` for errors in project systems, and use the Godot Output panel for engine/script parser errors.
-- Runtime and editor `user://` locations must be the same for the dock to read the report. If Android isolates them, the next step is a shared local bridge/export path.
-- Scene reload is supported; arbitrary live GDScript/native-code hot reload is not promised.
-- Validate in the exact Godot editor build used by the project before relying on it in production.
+## Limits
+- ChatGPT is not yet connected; the proposal JSON is a handoff contract, not a live AI transport.
+- Continuous editor-screen streaming is not implemented. Game viewport capture is on demand.
+- Engine/parser errors are not globally intercepted by the runtime monitor.
+- Editor/runtime `user://` paths may differ on Android.
+- Scene reload is supported; arbitrary live code/native hot reload is not promised.
+- This plugin has not been executed in a Godot build in this environment. Validate before merging.
