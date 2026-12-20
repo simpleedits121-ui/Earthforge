@@ -1,6 +1,8 @@
 # EARTHFORGE AI bridge contract
 
-An external bridge may submit one proposed whole-file replacement at `res://.earthforge_ai/pending_proposal.json`:
+## Local proposal format
+
+An external bridge or a manually synced ChatGPT-generated proposal may submit one proposed whole-file replacement at `res://.earthforge_ai/pending_proposal.json`:
 
 ```json
 {
@@ -11,8 +13,16 @@ An external bridge may submit one proposed whole-file replacement at `res://.ear
 }
 ```
 
-The editor dock polls the file. It does not modify project files until the user presses **Approve & apply**. **Reject** archives the proposal without changing the target. Before applying, the dock saves a backup under `user://earthforge_ai/proposals`.
+The editor dock polls the file. It does not modify project files until the user presses **Approve & apply**. The cockpit displays the original and proposed contents in separate preview tabs. **Reject** archives the proposal without changing the target. Before applying, the dock saves a backup under `user://earthforge_ai/proposals`.
 
-Safety checks restrict targets to existing project files with selected text extensions, reject parent traversal, and block `project.godot` and the `.godot` cache. Native code, binaries and arbitrary shell commands are not supported.
+Safety checks restrict targets to existing project files with selected text extensions, reject parent traversal, block `project.godot` and the `.godot` cache, and reject proposal bodies larger than 1 MB. Native code, binaries and arbitrary shell commands are not supported.
 
-This JSON file is a handoff contract, not a live ChatGPT connection. A separate authenticated bridge/MCP endpoint is still needed to deliver diagnostics/screenshots to ChatGPT and write proposal files. Do not expose an unauthenticated filesystem writer to a network. The bridge must authenticate, validate paths and leave final approval to the editor UI.
+## Current ChatGPT connection
+
+The available integration is the connected GitHub connector:
+- ChatGPT can inspect the EARTHFORGE repository and feature branch.
+- ChatGPT can prepare a commit or pull request for review.
+- The user syncs or applies the reviewed changes to the Android Godot project.
+- Diagnostics can be copied from the cockpit and pasted into the ChatGPT conversation for analysis.
+
+The GitHub connector does **not** provide direct access to the phone's local Godot process, continuous screen streaming, or automatic local file synchronization. A direct live bridge would need an authenticated service reachable from ChatGPT and a trusted Android-side client. Do not expose an unauthenticated filesystem writer or put a long-lived GitHub/API secret inside the Godot project.
