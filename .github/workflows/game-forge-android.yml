@@ -52,9 +52,13 @@ jobs:
           cp -a templates/templates/. "$HOME/.local/share/godot/export_templates/4.8.stable/"
 
       - name: Validate project and scripts
+        shell: bash
         run: |
-          Godot_v4.8-stable_linux.x86_64 --headless --editor --path "$PWD" --quit
-          Godot_v4.8-stable_linux.x86_64 --headless --path "$PWD" --script res://tests/earthforge_smoke_test.gd
+          set -o pipefail
+          echo "Starting headless editor import/validation..."
+          timeout --signal=TERM --kill-after=15s 300s Godot_v4.8-stable_linux.x86_64 --headless --editor --verbose --path "$PWD" --quit
+          echo "Starting EARTHFORGE smoke tests..."
+          timeout --signal=TERM --kill-after=15s 300s Godot_v4.8-stable_linux.x86_64 --headless --verbose --path "$PWD" --script res://tests/earthforge_smoke_test.gd
 
       - name: Export full-screen Android APK
         run: |
