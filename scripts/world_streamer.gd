@@ -22,6 +22,7 @@ var _assembly_budget: EarthforgeAssemblyBudget
 var _delta_store: EarthforgeRegionDeltaStore
 var _density_fields: Dictionary = {}
 var _terrain_edits: Dictionary = {}
+var _dirty_surface: Dictionary = {}
 var _cave_chunks: Dictionary = {}
 var _worker_running := false
 
@@ -87,6 +88,7 @@ func _poll_worker() -> void:
 		if _regions.has(_worker_key) and is_instance_valid(_regions[_worker_key]):
 			var existing: EarthforgeTerrainRegion = _regions[_worker_key]
 			existing.rebuild_surface_from_data(data, _worker_lod, _terrain_edits.get(_worker_key, {}))
+			_dirty_surface.erase(_worker_key)
 			_queue_lod_correction(_worker_key)
 		_worker_rebuild = false
 		return
@@ -210,7 +212,7 @@ func _refresh(center: Vector2i) -> void:
 		var target_lod := EarthforgeTerrainLOD.constrain_to_neighbours(EarthforgeTerrainLOD.level_for_distance(distance, region_size), neighbour_levels)
 		if _regions.has(key):
 			var current: EarthforgeTerrainRegion = _regions[key]
-			if current.lod_level != target_lod and (not _worker_running or key != _worker_key):
+			if (current.lod_level != target_lod or _dirty_surface.has(key)) and (not _worker_running or key != _worker_key):
 				_pending_rebuild.append(key)
 		elif not _worker_running or key != _worker_key:
 			_pending.append(key)
@@ -265,6 +267,7 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 	var edit_id := "dig_%d" % Time.get_ticks_usec()
 	edits[edit_id] = {"center": local_center, "radius": safe_radius, "depth": safe_depth}
 	_terrain_edits[key] = edits
+	_dirty_surface[key] = true
 	_delta_store.mark_dirty(key, "terrain", "surface", edits)
 	_delta_store.save_region(key)
 	var region: EarthforgeTerrainRegion = _regions[key]
@@ -278,8 +281,9 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 	var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
 	# Surface mesh/collision creation remains on the main thread; generation is pure worker data.
 	if _worker_running:
-		# Keep edit data authoritative; the normal refresh/rebuild queue will pick it up.
-		_queue_lod_correction(key)
+		# Keep edit data authoritative; refresh will schedule a rebuild even if the LOD is unchanged.
+		if not _pending_rebuild.has(key) and key != _worker_key:
+			_pending_rebuild.append(key)
 	else:
 		_pending_rebuild.erase(key)
 		_worker_key = key
