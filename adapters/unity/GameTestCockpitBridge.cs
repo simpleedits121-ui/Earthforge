@@ -1,21 +1,20 @@
 using System;
 using System.Collections;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Add this component to one active GameObject in a Unity scene.
-// Emits schema-v1 events to the standalone Cockpit APK on loopback UDP.
+// Add to one active GameObject in a Unity scene.
 public sealed class GameTestCockpitBridge : MonoBehaviour
 {
     private const int CommandPort = 43127;
     private const int EventPort = 43128;
     private UdpClient sender;
     private UdpClient receiver;
-    private float elapsed;
-    private float frameTimeSum;
+    private float elapsed, frameTimeSum;
     private int frameCount;
     private bool sessionActive;
     private string sessionId = "";
@@ -30,16 +29,11 @@ public sealed class GameTestCockpitBridge : MonoBehaviour
         sender.Connect(IPAddress.Loopback, EventPort);
         receiver = new UdpClient(CommandPort);
         receiver.Client.Blocking = false;
-        Emit("monitor_started", new
-        {
-            engine = "unity",
-            engine_version = Application.unityVersion,
-            adapter_version = "0.1.0",
-            platform = Application.platform.ToString(),
-            device_model = SystemInfo.deviceModel,
-            processor = SystemInfo.processorType,
-            renderer = SystemInfo.graphicsDeviceName
-        });
+        Emit("monitor_started", "\"engine\":\"unity\",\"engine_version\":\"" + Escape(Application.unityVersion) +
+            "\",\"adapter_version\":\"0.1.1\",\"platform\":\"" + Escape(Application.platform.ToString()) +
+            "\",\"device_model\":\"" + Escape(SystemInfo.deviceModel) +
+            "\",\"processor\":\"" + Escape(SystemInfo.processorType) +
+            "\",\"renderer\":\"" + Escape(SystemInfo.graphicsDeviceName) + "\"");
     }
 
     private void Update()
@@ -50,18 +44,13 @@ public sealed class GameTestCockpitBridge : MonoBehaviour
         frameCount++;
         if (elapsed >= 1f)
         {
-            Emit("telemetry", new
-            {
-                fps = Mathf.RoundToInt(frameCount / Mathf.Max(elapsed, 0.001f)),
-                average_frame_time_ms = frameTimeSum * 1000f / Mathf.Max(frameCount, 1),
-                sample_duration_seconds = elapsed,
-                static_memory_bytes = GC.GetTotalMemory(false),
-                object_count = FindObjectsOfType<GameObject>().Length,
-                test_session_active = sessionActive
-            });
-            elapsed = 0f;
-            frameTimeSum = 0f;
-            frameCount = 0;
+            Emit("telemetry",
+                "\"fps\":" + (frameCount / Mathf.Max(elapsed, 0.001f)).ToString("F0", CultureInfo.InvariantCulture) +
+                ",\"average_frame_time_ms\":" + (frameTimeSum * 1000f / Mathf.Max(frameCount, 1)).ToString("F2", CultureInfo.InvariantCulture) +
+                ",\"sample_duration_seconds\":" + elapsed.ToString("F2", CultureInfo.InvariantCulture) +
+                ",\"static_memory_bytes\":" + GC.GetTotalMemory(false) +
+                ",\"test_session_active\":" + (sessionActive ? "true" : "false"));
+            elapsed = 0f; frameTimeSum = 0f; frameCount = 0;
         }
     }
 
@@ -80,20 +69,19 @@ public sealed class GameTestCockpitBridge : MonoBehaviour
                         sessionActive = true;
                         sessionId = Guid.NewGuid().ToString("N");
                         sessionStarted = Time.realtimeSinceStartup;
-                        Emit("test_session_started", new { });
+                        Emit("test_session_started", "");
                     }
                     break;
                 case "stop_test_session":
                     if (sessionActive)
                     {
                         float duration = Time.realtimeSinceStartup - sessionStarted;
-                        Emit("test_session_stopped", new { duration_seconds = duration });
-                        sessionActive = false;
-                        sessionId = "";
+                        Emit("test_session_stopped", "\"duration_seconds\":" + duration.ToString("F2", CultureInfo.InvariantCulture));
+                        sessionActive = false; sessionId = "";
                     }
                     break;
                 case "reload_scene":
-                    Emit("command", new { name = command, accepted = true });
+                    Emit("command", "\"name\":\"reload_scene\",\"accepted\":true");
                     SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
                     break;
                 case "capture_screenshot":
@@ -110,45 +98,35 @@ public sealed class GameTestCockpitBridge : MonoBehaviour
         yield return new WaitForEndOfFrame();
         string path = System.IO.Path.Combine(Application.persistentDataPath, "cockpit_capture.png");
         ScreenCapture.CaptureScreenshot(path);
-        Emit("screenshot", new { path = "app-private://cockpit_capture.png", status = "requested" });
+        Emit("screenshot", "\"artifact\":\"app-private://cockpit_capture.png\",\"status\":\"requested\"");
     }
 
     public void ReportError(string message, string context = "")
     {
-        Emit("reported_error", new { message, context });
+        Emit("reported_error", "\"message\":\"" + Escape(message) + "\",\"context\":\"" + Escape(context) + "\"");
     }
 
-    private void Emit(string eventName, object values)
+    private void Emit(string eventName, string fields)
     {
         try
         {
-            string payload = JsonUtility.ToJson(new Envelope
-            {
-                schema_version = 1,
-                event_name = eventName,
-                unix_time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0,
-                project_id = projectId,
-                project_name = Application.productName,
-                session_id = sessionId,
-                payload_json = JsonUtility.ToJson(values)
-            });
-            // Flatten payload fields into the event envelope for schema-v1 consumers.
-            string flat = payload.Replace("\"event_name\":", "\"event\":");
-            sender.Send(Encoding.UTF8.GetBytes(flat), flat.Length);
+            string json = "{\"schema_version\":1,\"event\":\"" + Escape(eventName) +
+                "\",\"unix_time\":" + (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0).ToString("F3", CultureInfo.InvariantCulture) +
+                ",\"project_id\":\"" + Escape(projectId) +
+                "\",\"project_name\":\"" + Escape(Application.productName) + "\"" +
+                (String.IsNullOrEmpty(sessionId) ? "" : ",\"session_id\":\"" + Escape(sessionId) + "\"") +
+                (String.IsNullOrEmpty(fields) ? "" : "," + fields) + "}";
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            sender.Send(bytes, bytes.Length);
         }
         catch (Exception e) { Debug.LogWarning("Cockpit bridge send failed: " + e.Message); }
     }
 
-    [Serializable]
-    private sealed class Envelope
+    private static string Escape(string value)
     {
-        public int schema_version;
-        public string event_name;
-        public double unix_time;
-        public string project_id;
-        public string project_name;
-        public string session_id;
-        public string payload_json;
+        if (value == null) return "";
+        return value.Replace("\\", "\\\\").Replace("\"", "\\\"")
+            .Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
     }
 
     private void OnDestroy()
