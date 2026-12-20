@@ -41,16 +41,22 @@ func place_structure(world_position: Vector3, kind: String = "foundation") -> bo
 	var y := region.height_at(world_position.x, world_position.z)
 	var id := "structure_%d" % Time.get_ticks_usec()
 	var record := {"id": id, "kind": kind, "x": local_x, "y": y, "z": local_z, "rotation": 0.0}
-	var bucket: Dictionary = _structures.get(_region_id(key), {})
-	bucket[id] = record
+	var region_id := _region_id(key)
+	var previous_bucket: Dictionary = _structures.get(region_id, {}).duplicate(true)
+	var next_bucket := previous_bucket.duplicate(true)
+	next_bucket[id] = record
+	# Persist the structure record before exposing it in the scene. A failed disk
+	# write must not consume materials or leave an unsaved collidable structure.
+	streamer._delta_store.mark_dirty(key, "structures", "placed", next_bucket)
+	if not streamer._delta_store.save_region(key):
+		streamer._delta_store.mark_dirty(key, "structures", "placed", previous_bucket)
+		return false
+	_structures[region_id] = next_bucket
 	inventory["wood"] = int(inventory["wood"]) - 4
 	inventory["stone"] = int(inventory["stone"]) - 2
-	_structures[_region_id(key)] = bucket
 	_create_structure_node(key, record)
-	streamer._delta_store.mark_dirty(key, "structures", "placed", bucket)
-	var saved := streamer._delta_store.save_region(key)
 	_save_player_state()
-	return saved
+	return true
 
 func remove_nearest_structure(world_position: Vector3, max_distance: float = 6.0) -> bool:
 	var best_id := ""
@@ -73,12 +79,17 @@ func remove_nearest_structure(world_position: Vector3, max_distance: float = 6.0
 	if best_id.is_empty():
 		return false
 	var rid := _region_id(best_key)
-	var bucket: Dictionary = _structures[rid]
-	bucket.erase(best_id)
-	_structures[rid] = bucket
+	var previous_bucket: Dictionary = _structures[rid].duplicate(true)
+	var next_bucket := previous_bucket.duplicate(true)
+	next_bucket.erase(best_id)
+	# Keep the live structure intact unless its removal is safely persisted.
+	streamer._delta_store.mark_dirty(best_key, "structures", "placed", next_bucket)
+	if not streamer._delta_store.save_region(best_key):
+		streamer._delta_store.mark_dirty(best_key, "structures", "placed", previous_bucket)
+		return false
+	_structures[rid] = next_bucket
 	_remove_structure_node(best_key, best_id)
-	streamer._delta_store.mark_dirty(best_key, "structures", "placed", bucket)
-	return streamer._delta_store.save_region(best_key)
+	return true
 
 func harvest_nearest(world_position: Vector3, max_distance: float = 5.0, required_type: String = "") -> String:
 	var best_id := ""
