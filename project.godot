@@ -19,5 +19,8 @@ environment/defaults/default_clear_color=Color(0.48, 0.67, 0.82, 1)
 [physics]
 3d/default_gravity=9.8
 
+[autoload]
+GameForgeHUD="*res://addons/game_forge_sync/game_forge_runtime_hud.gd"
+
 [editor_plugins]
 enabled=PackedStringArray("res://addons/game_forge_sync/plugin.cfg")
