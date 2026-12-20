@@ -444,9 +444,15 @@ func _dig_cave() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
 		return
 	var forward := -camera.global_transform.basis.z
-	var target_position := player.global_position + forward * 3.0 - Vector3(0.0, 13.0, 0.0)
-	var changed := world_streamer.carve_cave(target_position, 3.5)
-	if changed > 0:
-		hint_label.text = "You carved into the underground density field."
+	var surface_target := player.global_position + forward * 3.0
+	var surface_changed := world_streamer.excavate_surface(surface_target, 3.5, 2.0)
+	var cave_target := surface_target - Vector3(0.0, 13.0, 0.0)
+	var cave_changed := world_streamer.carve_cave(cave_target, 3.5)
+	if surface_changed > 0 and cave_changed > 0:
+		hint_label.text = "Surface excavated and underground density carved."
+	elif surface_changed > 0:
+		hint_label.text = "Surface excavated. Terrain edit saved."
+	elif cave_changed > 0:
+		hint_label.text = "Underground density carved."
 	else:
-		hint_label.text = "No loaded underground region here yet. Explore and try again."
+		hint_label.text = "No loaded region here yet. Explore and try again."
