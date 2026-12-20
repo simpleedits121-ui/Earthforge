@@ -3,7 +3,7 @@ class_name EarthforgeWorldEditSystem
 ## Persistent structure placement/removal and deterministic resource harvesting.
 
 var streamer: EarthforgeWorldStreamer
-var inventory: Dictionary = {"wood": 0, "stone": 0, "ore": 0}
+var inventory: Dictionary = {"wood": 0, "stone": 0, "ore": 0, "herb": 0}
 var tool_durability := 0
 const WORLD_ID := "survival_01"
 var _structures: Dictionary = {}

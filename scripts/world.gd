@@ -632,15 +632,26 @@ func _rest_at_camp() -> void:
 	hint_label.text = "You caught your breath and recovered some warmth."
 
 func _forage() -> void:
-	hunger = minf(100.0, hunger + 28.0)
-	hint_label.text = "You gathered edible wild plants. A small meal, not a feast."
+	if not is_instance_valid(player) or not is_instance_valid(edit_system):
+		return
+	var gathered := edit_system.harvest_nearest(player.global_position, 5.0, "herb")
+	if gathered.begins_with("herb "):
+		hunger = minf(100.0, hunger + 24.0)
+		hint_label.text = "Foraged edible wild herbs. " + gathered
+	else:
+		hint_label.text = "Move close to a visible green herb and forage."
 
 func _drink() -> void:
-	if player.global_position.x < -12.0 and absf(player.global_position.x + 22.0) < 12.0:
+	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
+		return
+	var river_center_x := -22.0 + sin(player.global_position.z * 0.018) * 2.8
+	var river_distance := absf(player.global_position.x - river_center_x)
+	var ground := world_streamer.surface_height_at(player.global_position)
+	if not is_nan(ground) and river_distance <= 6.5 and player.global_position.y <= ground + 2.2:
 		thirst = minf(100.0, thirst + 35.0)
 		hint_label.text = "You drank from the river. Untreated water may carry risk."
 	else:
-		hint_label.text = "Find the river before drinking."
+		hint_label.text = "Move to the riverbank before drinking."
 
 func _update_sky() -> void:
 	if not is_instance_valid(sun):
