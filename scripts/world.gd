@@ -31,6 +31,7 @@ var last_look := Vector2.ZERO
 var status_label: Label
 var time_label: Label
 var hint_label: Label
+var update_status_label: Label
 var terrain_material: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
 var performance_governor: EarthforgePerformanceGovernor
@@ -486,9 +487,21 @@ func _build_hud() -> void:
 	layer.add_child(control_hint)
 	live_update_manager = EarthforgeLiveUpdateManager.new()
 	add_child(live_update_manager)
+	update_status_label = Label.new()
+	update_status_label.anchor_left = 0.5
+	update_status_label.anchor_right = 0.5
+	update_status_label.offset_left = -300
+	update_status_label.offset_right = 300
+	update_status_label.offset_top = 82
+	update_status_label.offset_bottom = 118
+	update_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	update_status_label.add_theme_font_size_override("font_size", 15)
+	update_status_label.add_theme_color_override("font_color", Color(0.82, 0.95, 0.78))
+	update_status_label.text = "LIVE CONTENT READY • Tap REFRESH to check GitHub"
+	layer.add_child(update_status_label)
 	live_update_manager.status_changed.connect(func(message: String):
-		if is_instance_valid(hint_label):
-			hint_label.text = message
+		if is_instance_valid(update_status_label):
+			update_status_label.text = message
 	)
 	var refresh := Button.new()
 	refresh.text = "REFRESH"

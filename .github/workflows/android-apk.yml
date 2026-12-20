@@ -106,3 +106,4 @@ jobs:
           overwrite_files: true
           make_latest: true
           prerelease: false
+          body: "Live game content built from the current GitHub commit. Use the in-game REFRESH button to load this pack."

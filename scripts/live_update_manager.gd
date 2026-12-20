@@ -27,7 +27,8 @@ func refresh() -> void:
 	_phase = "release"
 	_expected_digest = ""
 	status_changed.emit("Checking GitHub for the latest EARTHFORGE content…")
-	var error := _request.request(RELEASE_API, [
+	var request_url := RELEASE_API + "?nocache=" + str(Time.get_ticks_msec())
+	var error := _request.request(request_url, [
 		"Accept: application/vnd.github+json",
 		"X-GitHub-Api-Version: 2022-11-28"
 	])
@@ -59,6 +60,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 			return
 		_phase = "download"
 		status_changed.emit("Downloading latest world and gameplay content…")
+		download_url += ("&" if download_url.contains("?") else "?") + "nocache=" + str(Time.get_ticks_msec())
 		var error := _request.request(download_url, ["Accept: application/octet-stream"])
 		if error != OK:
 			_phase = ""
@@ -88,6 +90,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 			_phase = ""
 			status_changed.emit("Update pack could not be mounted. Existing game was not changed.")
 			return
+		ResourceLoader.reload_cached_resources()
 		_phase = ""
-		status_changed.emit("Update loaded. Restarting the game scene…")
+		status_changed.emit("Update loaded successfully. Restarting the game scene…")
 		get_tree().call_deferred("reload_current_scene")
