@@ -235,7 +235,7 @@ func _build_props() -> void:
 		var s := rng.randf_range(0.75, 1.3)
 		tree_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s * 1.2, s)), Vector3(x, y + 3.1, z)))
 	tree_root.multimesh = tree_mm
-	tree_root.material_override = leaf_mat
+	tree_root.material_override = _foliage_shader(Color(0.14, 0.29, 0.15), 0.055)
 	add_child(tree_root)
 	var trunks := MultiMeshInstance3D.new()
 	var trunk_mm := MultiMesh.new()
@@ -280,7 +280,7 @@ func _build_props() -> void:
 	grass_mm.instance_count = 96
 	var grass_mat := _material(Color(0.20, 0.34, 0.12))
 	grass_mat.vertex_color_use_as_albedo = false
-	grass_root.material_override = grass_mat
+	grass_root.material_override = _foliage_shader(Color(0.20, 0.34, 0.12), 0.11)
 	for i in range(96):
 		var x := rng.randf_range(1.0, region_size - 1.0)
 		var z := rng.randf_range(1.0, region_size - 1.0)
@@ -301,7 +301,7 @@ func _build_props() -> void:
 	shrub_mm.mesh = shrub_mesh
 	shrub_mm.instance_count = 14
 	shrub_mm.visible_instance_count = 14
-	shrubs.material_override = _material(Color(0.12, 0.23, 0.105))
+	shrubs.material_override = _foliage_shader(Color(0.12, 0.23, 0.105), 0.045)
 	for i in range(14):
 		var x := rng.randf_range(2.0, region_size - 2.0)
 		var z := rng.randf_range(2.0, region_size - 2.0)
@@ -311,6 +311,30 @@ func _build_props() -> void:
 		shrub_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(scale, scale * 0.8, scale)), Vector3(x, height_at(wx, wz) + 0.32 * scale, z)))
 	shrubs.multimesh = shrub_mm
 	add_child(shrubs)
+
+func _foliage_shader(tint: Color, strength: float) -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 tint : source_color = vec4(0.2,0.35,0.15,1.0);
+uniform float wind_strength = 0.05;
+void vertex() {
+	float height_factor = max(VERTEX.y + 0.5, 0.0);
+	float gust = sin(TIME * 1.35 + VERTEX.x * 1.7 + VERTEX.z * 1.2);
+	VERTEX.x += gust * height_factor * wind_strength;
+	VERTEX.z += cos(TIME * 0.82 + VERTEX.x * 1.1) * height_factor * wind_strength * 0.42;
+}
+void fragment() {
+	ALBEDO = tint.rgb;
+	ROUGHNESS = 0.88;
+}
+"""
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("tint", tint)
+	material.set_shader_parameter("wind_strength", strength)
+	return material
 
 func _terrain_shader() -> Shader:
 	var shader := Shader.new()

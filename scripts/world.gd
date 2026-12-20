@@ -6,6 +6,9 @@ const WORLD_SIZE := 160.0
 const GRID := 64
 const MOVE_SPEED := 6.0
 const JUMP_VELOCITY := 5.0
+const SPRINT_SPEED := 9.0
+const STAMINA_DRAIN := 22.0
+const STAMINA_RECOVERY := 14.0
 
 var player: CharacterBody3D
 var camera: Camera3D
@@ -14,6 +17,8 @@ var clock := 0.28
 var hunger := 100.0
 var thirst := 100.0
 var warmth := 100.0
+var stamina := 100.0
+var sprint_toggle := false
 var elapsed := 0.0
 var joy_origin := Vector2.ZERO
 var joy_vector := Vector2.ZERO
@@ -60,7 +65,7 @@ func _process(delta: float) -> void:
 		world_save_timer = 0.0
 		_save_world_state()
 	if is_instance_valid(status_label):
-		status_label.text = "FOOD  %03d   WATER  %03d   WARMTH  %03d" % [int(hunger), int(thirst), int(warmth)]
+		status_label.text = "FOOD %03d   WATER %03d   WARMTH %03d   STAMINA %03d" % [int(hunger), int(thirst), int(warmth), int(stamina)]
 		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
 			performance_label.text = "PERF  %02d FPS  •  %s" % [int(performance_governor.average_fps), performance_governor.quality_label()]
 		if is_instance_valid(inventory_label) and is_instance_valid(edit_system):
@@ -89,8 +94,14 @@ func _physics_process(delta: float) -> void:
 	forward.y = 0
 	right.y = 0
 	var direction := (right.normalized() * input_dir.x + forward.normalized() * -input_dir.y).normalized()
-	player.velocity.x = direction.x * MOVE_SPEED
-	player.velocity.z = direction.z * MOVE_SPEED
+	var wants_sprint := sprint_toggle and input_dir.length() > 0.15 and stamina > 1.0
+	var movement_speed := SPRINT_SPEED if wants_sprint else MOVE_SPEED
+	if wants_sprint:
+		stamina = maxf(0.0, stamina - STAMINA_DRAIN * delta)
+	else:
+		stamina = minf(100.0, stamina + STAMINA_RECOVERY * delta)
+	player.velocity.x = direction.x * movement_speed
+	player.velocity.z = direction.z * movement_speed
 	if not player.is_on_floor():
 		player.velocity.y -= 9.8 * delta
 	elif Input.is_action_just_pressed("jump"):
@@ -132,6 +143,7 @@ func _setup_input() -> void:
 	_bind_key("move_right", KEY_D)
 	_bind_key("move_right", KEY_RIGHT)
 	_bind_key("jump", KEY_SPACE)
+	_bind_key("sprint", KEY_SHIFT)
 
 func _bind_key(action: String, key: Key) -> void:
 	if not InputMap.has_action(action):
@@ -190,7 +202,9 @@ func _build_environment() -> void:
 	env.tonemap_exposure = 1.0
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.58, 0.68, 0.72)
-	env.fog_density = 0.0025
+	env.fog_density = 0.0020
+	env.fog_sky_affect = 0.72
+	env.ambient_light_energy = 0.72
 	env.ssr_enabled = false
 	env.ssil_enabled = false
 	world_env.environment = env
@@ -356,6 +370,8 @@ func _build_player() -> void:
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 1.55, 0)
 	camera.current = true
+	camera.fov = 82.0
+	camera.far = 650.0
 	player.add_child(camera)
 	add_child(player)
 
@@ -444,6 +460,24 @@ func _build_hud() -> void:
 	var build := _make_action_button(layer, "BUILD", Vector2(-365, -225), Vector2(-260, -155), _place_structure)
 	var remove := _make_action_button(layer, "REMOVE", Vector2(-480, -225), Vector2(-375, -155), _remove_structure)
 	var craft := _make_action_button(layer, "CRAFT", Vector2(-595, -225), Vector2(-490, -155), _craft_tool)
+	var sprint := _make_action_button(layer, "SPRINT", Vector2(-250, -305), Vector2(-145, -235), _toggle_sprint)
+	var rest := _make_action_button(layer, "REST", Vector2(-365, -305), Vector2(-260, -235), _rest_at_camp)
+
+func _toggle_sprint() -> void:
+	sprint_toggle = not sprint_toggle
+	hint_label.text = "Sprint enabled. Stamina drains while moving." if sprint_toggle else "Sprint disabled."
+
+func _rest_at_camp() -> void:
+	if not is_instance_valid(player):
+		return
+	if player.global_position.y < 0.0:
+		hint_label.text = "Find a safe, dry place before resting."
+		return
+	hunger = maxf(0.0, hunger - 4.0)
+	thirst = maxf(0.0, thirst - 6.0)
+	stamina = 100.0
+	warmth = minf(100.0, warmth + 18.0)
+	hint_label.text = "You caught your breath and recovered some warmth."
 
 func _forage() -> void:
 	hunger = minf(100.0, hunger + 28.0)
@@ -557,6 +591,7 @@ func _save_world_state() -> void:
 	state["hunger"] = hunger
 	state["thirst"] = thirst
 	state["warmth"] = warmth
+	state["stamina"] = stamina
 	state["player_position"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	state["player_rotation_y"] = player.rotation.y
 	state["camera_rotation_x"] = camera.rotation.x
@@ -574,6 +609,7 @@ func _load_world_state() -> void:
 	hunger = clampf(float(state.get("hunger", hunger)), 0.0, 100.0)
 	thirst = clampf(float(state.get("thirst", thirst)), 0.0, 100.0)
 	warmth = clampf(float(state.get("warmth", warmth)), 0.0, 100.0)
+	stamina = clampf(float(state.get("stamina", stamina)), 0.0, 100.0)
 	var saved_position = state.get("player_position", [])
 	if saved_position is Array and saved_position.size() == 3:
 		player.position = Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))

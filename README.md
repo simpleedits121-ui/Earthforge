@@ -19,13 +19,15 @@ The current Godot source contains:
 - Persistent world-edit system: place/remove collidable wooden foundations, deterministic region resource nodes, harvest wood/stone/ore into inventory, and persist harvested-node IDs and structure records per region. Region entry restores structures and suppresses previously harvested nodes; region exit cleans transient scene nodes.
 - Versioned region delta storage; cave-cell deltas load and save with region lifecycle, and resource harvest records persist independently from structures and terrain.\n- Versioned player/world-state persistence stores inventory, tool durability, day/night clock, hunger, thirst, warmth, player position and camera/player rotation. State is saved every 30 seconds and on world exit; loading restores the latest snapshot while preserving fields written by the edit/inventory system. Dirty writes now hydrate the existing region payload first, so updating terrain, structures or caves cannot erase edits stored in another category; incompatible versions and mismatched region coordinates are rejected safely.
 - Procedural triplanar-style terrain coloration from world-space noise and slope blending, animated river surface shader, and deterministic grass/shrub ground cover using MultiMesh batches to keep draw-call growth bounded.
+- Mobile survival controls now include stamina-based sprinting and a short rest/recovery action; stamina is included in player-state persistence. The camera uses a wider exploration FOV and extended view distance.
+- Wind-deformed foliage shaders animate tree crowns, shrubs and grass without per-instance scripts; quality presets expose a 60 FPS target and render-scale guidance (actual render scaling is not yet applied automatically).
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
 - A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry and empty-collision physics-body handling, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips and multi-category merge preservation, plus surface excavation falloff, JSON-safe edit data and player inventory/tool save-load round trips.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
 2. Import `project.godot` and run the main scene.
-3. Use touch movement/look, JUMP, FORAGE, DRINK, DIG, MINE, BUILD and REMOVE controls.
+3. Use touch movement/look, JUMP, SPRINT, REST, FORAGE, DRINK, DIG, MINE, BUILD, REMOVE and CRAFT controls.
 4. Run the smoke test where a Godot command-line runtime is available:
    `godot --headless --path . --script res://tests/earthforge_smoke_test.gd`
 
