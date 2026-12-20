@@ -58,7 +58,7 @@ jobs:
           echo "Starting headless editor import/validation..."
           timeout --signal=TERM --kill-after=15s 300s Godot_v4.8-stable_linux.x86_64 --headless --editor --verbose --path "$PWD" --quit
           echo "Starting EARTHFORGE smoke tests..."
-          timeout --signal=TERM --kill-after=15s 300s Godot_v4.8-stable_linux.x86_64 --headless --verbose --path "$PWD" --script res://tests/earthforge_smoke_test.gd
+          timeout --signal=TERM --kill-after=10s 90s Godot_v4.8-stable_linux.x86_64 --headless --verbose --path "$PWD" --script res://tests/earthforge_smoke_test.gd --quit-after 60
 
       - name: Export full-screen Android APK
         run: |

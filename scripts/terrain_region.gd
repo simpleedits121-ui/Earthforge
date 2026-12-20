@@ -58,13 +58,9 @@ static func generate_surface_data(size: float, seed_value: int, region_coord: Ve
 	return {"vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs, "indices": indices, "grid": grid}
 
 func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
-	region_size = size
-	world_seed = seed_value
-	coord = region_coord
-	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
-	_build_surface()
-	_build_water()
-	_build_props()
+	var data := generate_surface_data(size, seed_value, region_coord, GRID)
+	build_from_surface_data(size, seed_value, region_coord, data, 0)
+	build_extras()
 
 func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2i, data: Dictionary, lod_level: int = 0) -> void:
 	region_size = size
