@@ -57,7 +57,6 @@ jobs:
           Godot_v4.8-stable_linux.x86_64 --headless --path "$PWD" --script res://tests/earthforge_smoke_test.gd
 
       - name: Export full-screen Android APK
-        env:
         run: |
           mkdir -p build
           Godot_v4.8-stable_linux.x86_64 --headless --path "$PWD" --export-debug "Game Forge Android" "$PWD/build/EARTHFORGE-Game-Forge.apk"
