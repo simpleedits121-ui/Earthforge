@@ -135,7 +135,7 @@ func inventory_text() -> String:
 
 func _save_player_state() -> void:
 	if is_instance_valid(streamer) and is_instance_valid(streamer._delta_store):
-		var state := streamer._delta_store.load_world_state(WORLD_ID)
+		var state := streamer._delta_store.load_world_state(_slot_id())
 		state["inventory"] = inventory.duplicate(true)
 		state["tool_durability"] = tool_durability
 		streamer._delta_store.save_world_state(_slot_id(), state)
