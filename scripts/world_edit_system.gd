@@ -95,10 +95,11 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0) -> Stri
 			best_key = streamer.world_to_region(node.global_position)
 	if best_id.is_empty():
 		return ""
-	if tool_durability <= 0:
-		return "Craft a pickaxe first."
-	tool_durability -= 1
-	var amount := 2 if best_type == "stone" else 1
+	if best_type == "ore" and tool_durability <= 0:
+		return "Craft a pickaxe before mining ore."
+	if best_type != "wood" and tool_durability > 0:
+		tool_durability -= 1
+	var amount := 2 if best_type == "stone" and tool_durability > 0 else 1
 	inventory[best_type] = int(inventory.get(best_type, 0)) + amount
 	_harvested[_region_id(best_key)][best_id] = true
 	_resource_nodes[best_id].queue_free()
