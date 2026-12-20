@@ -8,6 +8,7 @@ const UDP_PORT := 43127
 const MAX_PREVIEW_CHARS := 16000
 
 var _status: Label
+var _project_label: Label
 var _fps_value: Label
 var _memory_value: Label
 var _errors_value: Label
@@ -20,22 +21,25 @@ var _approve_button: Button
 var _reject_button: Button
 var _timer: Timer
 var _proposal: Dictionary = {}
+var _session_active := false
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(340, 520)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-
+	var project_name := str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))
 	var heading := Label.new()
-	heading.text = "EARTHFORGE  /  AI DEVELOPMENT COCKPIT"
+	heading.text = "GAME TEST COCKPIT"
 	heading.add_theme_font_size_override("font_size", 17)
 	add_child(heading)
-
+	_project_label = Label.new()
+	_project_label.text = "Project: " + project_name
+	_project_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(_project_label)
 	_status = Label.new()
 	_status.text = "Waiting for runtime telemetry"
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status)
-
 	var metrics := GridContainer.new()
 	metrics.columns = 2
 	metrics.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -44,15 +48,17 @@ func _ready() -> void:
 	_memory_value = _metric(metrics, "MEMORY", "--")
 	_errors_value = _metric(metrics, "REPORTED ERRORS", "0")
 	_records_value = _metric(metrics, "LOG RECORDS", "0")
-
 	var runtime_title := Label.new()
-	runtime_title.text = "RUNTIME CONTROLS"
+	runtime_title.text = "TEST SESSION CONTROLS"
 	add_child(runtime_title)
+	var session_row := HBoxContainer.new()
+	add_child(session_row)
+	_add_button(session_row, "Start test", "start_test_session")
+	_add_button(session_row, "Stop test", "stop_test_session")
 	var runtime_row := HBoxContainer.new()
 	add_child(runtime_row)
 	_add_button(runtime_row, "Reload scene", "reload_scene")
 	_add_button(runtime_row, "Capture game", "capture_screenshot")
-
 	var utility_row := HBoxContainer.new()
 	add_child(utility_row)
 	var refresh := Button.new()
@@ -63,7 +69,6 @@ func _ready() -> void:
 	copy.text = "Copy session report"
 	copy.pressed.connect(_copy_report)
 	utility_row.add_child(copy)
-
 	var proposal_title := Label.new()
 	proposal_title.text = "AI CHANGE REVIEW  /  APPROVAL REQUIRED"
 	proposal_title.add_theme_font_size_override("font_size", 15)
@@ -74,7 +79,6 @@ func _ready() -> void:
 	_proposal_summary.bbcode_enabled = false
 	_proposal_summary.text = "No pending proposal."
 	add_child(_proposal_summary)
-
 	var preview_tabs := TabContainer.new()
 	preview_tabs.custom_minimum_size = Vector2(0, 170)
 	preview_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -83,7 +87,6 @@ func _ready() -> void:
 	preview_tabs.add_child(_original_preview)
 	_proposed_preview = _make_preview("Proposed file")
 	preview_tabs.add_child(_proposed_preview)
-
 	var approval_row := HBoxContainer.new()
 	add_child(approval_row)
 	_approve_button = Button.new()
@@ -98,7 +101,6 @@ func _ready() -> void:
 	_reject_button.pressed.connect(_reject_proposal)
 	_reject_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	approval_row.add_child(_reject_button)
-
 	var log_title := Label.new()
 	log_title.text = "DIAGNOSTIC EVENT STREAM"
 	add_child(log_title)
@@ -109,12 +111,10 @@ func _ready() -> void:
 	_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log.placeholder_text = "Runtime telemetry and reported errors appear here."
 	add_child(_log)
-
 	var safety := Label.new()
 	safety.text = "Changes are never applied automatically. Review both file tabs, then approve. A backup is created before replacement."
 	safety.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(safety)
-
 	_timer = Timer.new()
 	_timer.wait_time = 2.0
 	_timer.timeout.connect(_refresh_all)
@@ -168,7 +168,7 @@ func _refresh_all() -> void:
 
 func _refresh_logs() -> void:
 	if not FileAccess.file_exists(REPORT_PATH):
-		_status.text = "Runtime telemetry not found. Run the game with the EARTHFORGE monitor enabled."
+		_status.text = "Runtime telemetry not found. Run the game with the monitor enabled."
 		_fps_value.text = "--"
 		_memory_value.text = "--"
 		_records_value.text = "0"
@@ -191,13 +191,17 @@ func _refresh_logs() -> void:
 				last_fps = str(item.get("fps", "--"))
 				var bytes := int(item.get("static_memory_bytes", 0))
 				last_memory = "%.1f MB" % (float(bytes) / 1048576.0) if bytes > 0 else "--"
+			if item.get("event", "") == "test_session_started":
+				_session_active = true
+			elif item.get("event", "") == "test_session_stopped":
+				_session_active = false
 	var start := maxi(0, lines.size() - 120)
 	_log.text = "\n".join(lines.slice(start))
 	_fps_value.text = last_fps
 	_memory_value.text = last_memory
 	_errors_value.text = str(error_count)
 	_records_value.text = str(lines.size())
-	_status.text = "Runtime log loaded · latest %d of %d records" % [mini(lines.size(), 120), lines.size()]
+	_status.text = "%s · %d records · %s" % [str(ProjectSettings.get_setting("application/config/name", "Game")), lines.size(), "TEST RUN ACTIVE" if _session_active else "SESSION STOPPED"]
 
 func _load_proposal() -> void:
 	_proposal.clear()
@@ -296,5 +300,6 @@ func _archive_proposal(filename: String) -> void:
 
 func _copy_report() -> void:
 	_refresh_logs()
-	DisplayServer.clipboard_set("EARTHFORGE SESSION REPORT\nBranch: feature/earthforge-ai-cockpit\n\n" + _log.text)
+	var project_name := str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))
+	DisplayServer.clipboard_set("GAME TEST SESSION REPORT\nProject: %s\n\n%s" % [project_name, _log.text])
 	_status.text = "Session diagnostics copied to clipboard"

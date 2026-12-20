@@ -1,30 +1,47 @@
-# EARTHFORGE AI Cockpit
+# Game Test Cockpit (Godot)
 
-This add-on is isolated under `addons/earthforge_ai`; it does not modify terrain generation or gameplay systems.
+A reusable Godot add-on for EARTHFORGE and other Godot games. It is isolated from gameplay code and can be copied into a separate Godot project.
 
 ## Dashboard
-- Runtime FPS, static memory, reported-error count and diagnostic-record count.
-- Rolling view of the latest diagnostic records.
-- Runtime scene reload and on-demand game viewport screenshot commands.
-- Copyable diagnostic session report.
-- AI proposal review with separate original/proposed file preview tabs.
-- Explicit Approve & apply / Reject controls. No proposal is applied automatically.
+- Project name, runtime FPS, static memory, reported-error count and diagnostic-record count.
+- Start/stop test-session markers in the JSONL event log.
+- Runtime scene reload and on-demand game viewport screenshot.
+- Copyable diagnostic report tagged with the current project name.
+- AI proposal review with original/proposed file preview tabs and explicit approval.
+- Backups before approved whole-file replacements.
 
-## Enable
-The branch's `project.godot` registers the runtime monitor as an autoload and enables this editor plugin. Open the project in Godot and check Project > Project Settings > Plugins if the dock is not visible.
+## Install in another Godot project
+1. Copy the complete `addons/earthforge_ai` folder into the other project's `res://addons/` directory.
+2. Add an autoload in Project > Project Settings > Globals > Autoload:
+   - Path: `res://addons/earthforge_ai/runtime_monitor.gd`
+   - Name: `EarthforgeAIMonitor` (or keep this exact name for compatibility).
+3. Enable **Game Test Cockpit** in Project > Project Settings > Plugins.
+4. Run the game. Open the cockpit dock and press **Start test** before reproducing a bug; press **Stop test** afterward.
+5. Use **Copy session report** to send the log to ChatGPT for analysis.
 
-## ChatGPT / GitHub workflow
-The currently available ChatGPT-to-project connection is the connected GitHub integration, not a direct socket from ChatGPT to the phone:
-1. Share or paste the cockpit's copied diagnostic report into the EARTHFORGE ChatGPT conversation, or ask ChatGPT to inspect the connected repository branch.
-2. ChatGPT inspects the branch and prepares a focused fix. Changes should be committed to a feature branch or proposed as a pull request, not silently merged into `main`.
-3. Sync the proposed change into the local Godot project. For the in-editor approval queue, place the proposal JSON described in `BRIDGE_CONTRACT.md` at `res://.earthforge_ai/pending_proposal.json`.
-4. Review the original and proposed file tabs in the cockpit, then explicitly approve or reject.
+Each Godot project has its own `user://` data location, so the logs are normally separated by project. Confirm this on the target Android device before relying on it.
 
-This is a deliberate human-in-the-loop workflow. The GitHub connector can read and change repository content, but it does not automatically stream the phone's Godot screen or write into the local Android filesystem. A secure remote bridge would require a separately hosted authenticated service and is not included in this add-on.
+## Error reporting from game scripts
+Where useful, a game script can call:
+```gdscript
+if Engine.has_singleton("EarthforgeAIMonitor"):
+    EarthforgeAIMonitor.report_error("Inventory item missing", "InventoryUI.gd")
+```
+For this autoload, the node is accessed by its configured name rather than Engine singleton registry; use:
+```gdscript
+if get_tree().root.has_node("EarthforgeAIMonitor"):
+    get_tree().root.get_node("EarthforgeAIMonitor").report_error("Inventory item missing", "InventoryUI.gd")
+```
 
-## Limits and validation
-- Continuous editor-screen streaming is not implemented; runtime viewport capture is on demand.
-- Engine/parser errors are not globally intercepted by the runtime monitor.
-- Editor/runtime `user://` paths may differ on Android; confirm the log path on the target device.
-- Scene reload is supported; arbitrary live code/native hot reload is not promised.
-- The add-on has not yet been executed in Godot in this environment. Treat this commit as a static implementation pending an on-device validation run.
+## What about games made with other engines?
+This add-on is Godot-specific. Unity, Unreal, native Android games and APKs need separate adapters:
+- Unity: C# diagnostics/performance collector and Editor window.
+- Unreal: C++/Blueprint diagnostics adapter and Editor utility panel.
+- Android APK / other games: external test harness using Android screen capture, logcat and supported input automation. Access and automation depend on Android permissions and the target app.
+All adapters should emit the same normalized test-report format so ChatGPT can compare runs across engines.
+
+## ChatGPT connection and limits
+The connected GitHub integration can inspect repository files and prepare reviewed commits/PRs. It does not directly read the phone's running game, stream the editor screen, or sync local files automatically. Share the copied test report or screenshot in ChatGPT for analysis. A truly live bridge needs an authenticated relay and a device-side client; do not embed long-lived API/GitHub secrets in a game project or expose an unauthenticated filesystem writer.
+
+## Validation
+The add-on has not yet been run in Godot on the target device. Test a copy of a project first. Runtime/editor `user://` paths and UDP loopback behavior need on-device verification. This is diagnostics and manual smoke-test session support, not automated gameplay QA or a guarantee of frame-rate stability.

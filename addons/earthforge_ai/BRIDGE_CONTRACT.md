@@ -1,9 +1,16 @@
-# EARTHFORGE AI bridge contract
+# Game Test Cockpit bridge contract
 
-## Local proposal format
+The add-on uses a local runtime monitor and a proposal handoff file.
 
-An external bridge or a manually synced ChatGPT-generated proposal may submit one proposed whole-file replacement at `res://.earthforge_ai/pending_proposal.json`:
+## Commands
+The editor dock sends loopback UDP commands to port 43127:
+- `start_test_session`: writes a session-start event.
+- `stop_test_session`: writes a session-stop event and duration.
+- `reload_scene`: reloads the current scene.
+- `capture_screenshot`: saves the current game viewport to `user://earthforge_ai/latest_viewport.png`.
 
+## Proposal format
+An external bridge or manually synced ChatGPT-generated proposal may submit one whole-file replacement at `res://.earthforge_ai/pending_proposal.json`:
 ```json
 {
   "proposal_id": "unique-id",
@@ -12,17 +19,7 @@ An external bridge or a manually synced ChatGPT-generated proposal may submit on
   "content": "complete replacement file contents"
 }
 ```
+The editor dock previews original and proposed content. It changes no project file until the user presses **Approve & apply**. Rejection archives the proposal. Before replacement, the dock saves a backup.
 
-The editor dock polls the file. It does not modify project files until the user presses **Approve & apply**. The cockpit displays the original and proposed contents in separate preview tabs. **Reject** archives the proposal without changing the target. Before applying, the dock saves a backup under `user://earthforge_ai/proposals`.
-
-Safety checks restrict targets to existing project files with selected text extensions, reject parent traversal, block `project.godot` and the `.godot` cache, and reject proposal bodies larger than 1 MB. Native code, binaries and arbitrary shell commands are not supported.
-
-## Current ChatGPT connection
-
-The available integration is the connected GitHub connector:
-- ChatGPT can inspect the EARTHFORGE repository and feature branch.
-- ChatGPT can prepare a commit or pull request for review.
-- The user syncs or applies the reviewed changes to the Android Godot project.
-- Diagnostics can be copied from the cockpit and pasted into the ChatGPT conversation for analysis.
-
-The GitHub connector does **not** provide direct access to the phone's local Godot process, continuous screen streaming, or automatic local file synchronization. A direct live bridge would need an authenticated service reachable from ChatGPT and a trusted Android-side client. Do not expose an unauthenticated filesystem writer or put a long-lived GitHub/API secret inside the Godot project.
+## Cross-game support
+This version supports Godot projects only. Other engines require engine-specific adapters that emit equivalent project, device, performance, error and test-session events. ChatGPT can analyse a shared report; the GitHub connector does not provide live access to the device.

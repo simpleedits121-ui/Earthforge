@@ -1,6 +1,5 @@
 extends Node
-## Lightweight runtime telemetry and local scene-reload/screenshot command receiver.
-## Commands are accepted only from the device loopback interface.
+## Reusable Godot runtime telemetry and local test-control receiver.
 
 const UDP_PORT := 43127
 const LOG_PATH := "user://earthforge_ai/diagnostics.jsonl"
@@ -10,6 +9,8 @@ var _peer: PacketPeerUDP
 var _log: FileAccess
 var _sample_elapsed := 0.0
 var _listen_error := OK
+var _test_session_active := false
+var _test_session_started_at := 0.0
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://earthforge_ai"))
@@ -17,7 +18,13 @@ func _ready() -> void:
 	if _log != null:
 		_log.seek_end()
 	_listen_error = _server.listen(UDP_PORT, "127.0.0.1")
-	_write_event("monitor_started", {"udp_port": UDP_PORT, "listen_error": _listen_error})
+	_write_event("monitor_started", {
+		"project_name": str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game")),
+		"project_version": str(ProjectSettings.get_setting("application/config/version", "unspecified")),
+		"godot_version": Engine.get_version_info(),
+		"udp_port": UDP_PORT,
+		"listen_error": _listen_error
+	})
 
 func _process(delta: float) -> void:
 	_server.poll()
@@ -29,19 +36,31 @@ func _process(delta: float) -> void:
 	_sample_elapsed += delta
 	if _sample_elapsed >= 1.0:
 		_sample_elapsed = 0.0
-		_write_event("telemetry", {
+		var values := {
 			"fps": Engine.get_frames_per_second(),
 			"frame_time_ms": delta * 1000.0,
 			"static_memory_bytes": Performance.get_monitor(Performance.MEMORY_STATIC),
 			"object_count": Performance.get_monitor(Performance.OBJECT_COUNT),
-			"node_count": Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
-		})
+			"node_count": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+			"test_session_active": _test_session_active
+		}
+		_write_event("telemetry", values)
 
 func report_error(message: String, context: String = "") -> void:
 	_write_event("reported_error", {"message": message, "context": context})
 
 func _handle_command(command: String) -> void:
 	match command.strip_edges():
+		"start_test_session":
+			if not _test_session_active:
+				_test_session_active = true
+				_test_session_started_at = Time.get_unix_time_from_system()
+				_write_event("test_session_started", {"project_name": str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))})
+		"stop_test_session":
+			if _test_session_active:
+				var duration := Time.get_unix_time_from_system() - _test_session_started_at
+				_test_session_active = false
+				_write_event("test_session_stopped", {"duration_seconds": duration})
 		"reload_scene":
 			_write_event("command", {"name": "reload_scene", "accepted": true})
 			get_tree().call_deferred("reload_current_scene")
