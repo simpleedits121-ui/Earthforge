@@ -29,6 +29,8 @@ var performance_governor: EarthforgePerformanceGovernor
 var performance_label: Label
 var quality_shadow_enabled := true
 var world_streamer: EarthforgeWorldStreamer
+var world_save_timer := 0.0
+const WORLD_ID := "survival_01"
 var edit_system: EarthforgeWorldEditSystem
 var inventory_label: Label
 
@@ -39,6 +41,7 @@ func _ready() -> void:
 	_build_streaming_world()
 	_build_player()
 	_build_edit_system()
+	_load_world_state()
 	_build_hud()
 	_build_performance_governor()
 	_update_sky()
@@ -51,6 +54,10 @@ func _process(delta: float) -> void:
 	var daylight := maxf(0.0, sin(clock * TAU))
 	warmth = clampf(warmth + (daylight - 0.30) * delta * 0.45, 0.0, 100.0)
 	_update_sky()
+	world_save_timer += delta
+	if world_save_timer >= 30.0:
+		world_save_timer = 0.0
+		_save_world_state()
 	if is_instance_valid(status_label):
 		status_label.text = "FOOD  %03d   WATER  %03d   WARMTH  %03d" % [int(hunger), int(thirst), int(warmth)]
 		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
@@ -520,3 +527,37 @@ func _craft_tool() -> void:
 		hint_label.text = "Pickaxe crafted. 100% durability."
 	else:
 		hint_label.text = "Pickaxe needs 3 wood and 2 stone."
+
+func _save_world_state() -> void:
+	if not is_instance_valid(world_streamer) or not is_instance_valid(player):
+		return
+	var store := world_streamer._delta_store
+	var state := store.load_world_state(WORLD_ID)
+	state["world_seed"] = 481516
+	state["clock"] = clock
+	state["hunger"] = hunger
+	state["thirst"] = thirst
+	state["warmth"] = warmth
+	state["player_position"] = [player.global_position.x, player.global_position.y, player.global_position.z]
+	state["player_rotation_y"] = player.rotation.y
+	state["camera_rotation_x"] = camera.rotation.x
+	store.save_world_state(WORLD_ID, state)
+
+func _load_world_state() -> void:
+	if not is_instance_valid(world_streamer) or not is_instance_valid(player):
+		return
+	var state := world_streamer._delta_store.load_world_state(WORLD_ID)
+	if state.is_empty():
+		return
+	clock = fposmod(float(state.get("clock", clock)), 1.0)
+	hunger = clampf(float(state.get("hunger", hunger)), 0.0, 100.0)
+	thirst = clampf(float(state.get("thirst", thirst)), 0.0, 100.0)
+	warmth = clampf(float(state.get("warmth", warmth)), 0.0, 100.0)
+	var saved_position = state.get("player_position", [])
+	if saved_position is Array and saved_position.size() == 3:
+		player.position = Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
+	player.rotation.y = float(state.get("player_rotation_y", player.rotation.y))
+	camera.rotation.x = clampf(float(state.get("camera_rotation_x", camera.rotation.x)), -1.15, 1.15)
+
+func _exit_tree() -> void:
+	_save_world_state()

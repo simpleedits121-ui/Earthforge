@@ -2,7 +2,7 @@
 
 Android-first procedural open-world survival game development project.
 
-## World Slice 0.8 — world editing and resource loop
+## World Slice 0.9 — world editing and persistence foundation
 
 The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
@@ -16,7 +16,7 @@ The current Godot source contains:
 - Marching-tetrahedra extraction with a cached density lattice: each grid vertex is sampled once instead of being repeatedly sampled by adjacent cubes.
 - Separate worker-generated cave visual and coarser collision meshes; the collision extraction uses twice the visual sample spacing to reduce physics geometry cost. Empty collision output now leaves no empty StaticBody or CollisionShape in the scene.
 - Generated cave collision and separate surface excavation: the DIG interaction now lowers the terrain using sparse radial height deltas, rebuilds the edited region surface/collision, and saves the edit in the terrain category.
-- Persistent world-edit system: place/remove collidable wooden foundations, deterministic region resource nodes, harvest wood/stone/ore into inventory, and persist harvested-node IDs and structure records per region. Region entry restores structures and suppresses previously harvested nodes; region exit cleans transient scene nodes.\n- Versioned region delta storage; cave-cell deltas load and save with region lifecycle, and resource harvest records persist independently from structures and terrain. Dirty writes now hydrate the existing region payload first, so updating terrain, structures or caves cannot erase edits stored in another category; incompatible versions and mismatched region coordinates are rejected safely.
+- Persistent world-edit system: place/remove collidable wooden foundations, deterministic region resource nodes, harvest wood/stone/ore into inventory, and persist harvested-node IDs and structure records per region. Region entry restores structures and suppresses previously harvested nodes; region exit cleans transient scene nodes.\n- Versioned region delta storage; cave-cell deltas load and save with region lifecycle, and resource harvest records persist independently from structures and terrain.\n- Versioned player/world-state persistence stores inventory, tool durability, day/night clock, hunger, thirst, warmth, player position and camera/player rotation. State is saved every 30 seconds and on world exit; loading restores the latest snapshot while preserving fields written by the edit/inventory system. Dirty writes now hydrate the existing region payload first, so updating terrain, structures or caves cannot erase edits stored in another category; incompatible versions and mismatched region coordinates are rejected safely.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
 - A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry and empty-collision physics-body handling, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips and multi-category merge preservation, plus surface excavation falloff, JSON-safe edit data and player inventory/tool save-load round trips.
 
@@ -36,7 +36,7 @@ The current Godot source contains:
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
 ## Next engineering targets
-Unified single-field terrain/SDF conversion, structure snapping/blueprints, full neighbour-aware LOD transition stitching, region pooling and on-device profiling.
+Atomic save journaling, save-slot management, world version migration, structure snapping/blueprints, full neighbour-aware LOD transition stitching, region pooling and on-device profiling.
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.

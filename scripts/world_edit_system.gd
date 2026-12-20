@@ -123,7 +123,10 @@ func inventory_text() -> String:
 
 func _save_player_state() -> void:
 	if is_instance_valid(streamer) and is_instance_valid(streamer._delta_store):
-		streamer._delta_store.save_world_state(WORLD_ID, {"inventory": inventory, "tool_durability": tool_durability})
+		var state := streamer._delta_store.load_world_state(WORLD_ID)
+		state["inventory"] = inventory.duplicate(true)
+		state["tool_durability"] = tool_durability
+		streamer._delta_store.save_world_state(WORLD_ID, state)
 
 func _on_region_entered(key: Vector2i) -> void:
 	if not is_instance_valid(streamer) or not streamer._regions.has(key):
