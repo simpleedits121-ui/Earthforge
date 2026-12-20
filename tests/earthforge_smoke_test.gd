@@ -204,6 +204,13 @@ func _run() -> void:
 	writer.free()
 	reader.free()
 
+	var mobile_low := EarthforgeMobileQualityProfile.settings_for_tier(0)
+	var mobile_high := EarthforgeMobileQualityProfile.settings_for_tier(2)
+	if bool(mobile_low["shadow_enabled"]) or float(mobile_low["render_scale"]) >= 1.0:
+		failures += _fail("mobile low tier must disable shadows and reduce 3D render scale")
+	if float(mobile_high["render_scale"]) <= float(mobile_low["render_scale"]):
+		failures += _fail("quality tiers must increase render scale with available headroom")
+
 	if failures == 0:
 		print("EARTHFORGE SMOKE TESTS PASSED")
 	else:

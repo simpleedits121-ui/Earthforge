@@ -7,9 +7,9 @@ signal tier_changed(tier: int, label: String)
 @export var sample_interval := 1.0
 @export var downgrade_fps := 48.0
 @export var upgrade_fps := 57.0
-@export var minimum_hold_seconds := 8.0
-var tier := 2 # 0 low, 1 balanced, 2 high
-var average_fps := 60.0
+@export var minimum_hold_seconds := 10.0
+var tier := 0 # Start on the safe mobile profile; earn higher tiers from measured headroom.
+var average_fps := 0.0
 var _sample_time := 0.0
 var _frames := 0
 var _hold_time := 0.0
@@ -36,9 +36,9 @@ func _process(delta: float) -> void:
 		_high_samples = 0
 	if _hold_time < minimum_hold_seconds:
 		return
-	if _low_samples >= 3 and tier > 0:
+	if _low_samples >= 1 and tier > 0:
 		_set_tier(tier - 1)
-	elif _high_samples >= 5 and tier < 2:
+	elif _high_samples >= 12 and tier < 2:
 		_set_tier(tier + 1)
 
 func _set_tier(next_tier: int) -> void:

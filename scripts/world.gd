@@ -39,6 +39,7 @@ var world_save_timer := 0.0
 const WORLD_ID := "survival_01"
 var edit_system: EarthforgeWorldEditSystem
 var inventory_label: Label
+var spawn_ready := false
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -81,6 +82,21 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
+		return
+	# Never let gravity run before the streamed tile has built its collision body.
+	# Saved X/Z is retained, but Y is always resolved against the authoritative terrain.
+	if not spawn_ready:
+		if not is_instance_valid(world_streamer):
+			player.velocity = Vector3.ZERO
+			return
+		var ground_height := world_streamer.surface_height_at(player.global_position)
+		if is_nan(ground_height):
+			player.velocity = Vector3.ZERO
+			return
+		player.global_position.y = ground_height + 1.15
+		player.velocity = Vector3.ZERO
+		spawn_ready = true
+		hint_label.text = "Ground contact confirmed. Explore • Survive • Build."
 		return
 	var input_dir := Vector2(
 		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
@@ -178,9 +194,11 @@ func _build_performance_governor() -> void:
 func _apply_quality_tier(tier: int, _label: String) -> void:
 	if not is_instance_valid(sun):
 		return
-	quality_shadow_enabled = tier >= 1
+	var settings := EarthforgeMobileQualityProfile.settings_for_tier(tier)
+	quality_shadow_enabled = bool(settings["shadow_enabled"])
 	sun.shadow_enabled = quality_shadow_enabled
-	sun.directional_shadow_max_distance = [22.0, 42.0, 65.0][tier]
+	sun.directional_shadow_max_distance = float(settings["shadow_distance"])
+	get_viewport().scaling_3d_scale = float(settings["render_scale"])
 	if is_instance_valid(world_streamer):
 		world_streamer.set_quality_tier(tier)
 
@@ -590,7 +608,7 @@ func _ensure_world_metadata() -> void:
 		world_streamer.configure(int(metadata.get("world_seed", 481516)))
 
 func _save_world_state() -> void:
-	if not is_instance_valid(world_streamer) or not is_instance_valid(player):
+	if not spawn_ready or not is_instance_valid(world_streamer) or not is_instance_valid(player):
 		return
 	var store := world_streamer._delta_store
 	var state := store.load_world_state(WORLD_ID)

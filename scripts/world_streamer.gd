@@ -336,6 +336,13 @@ func connect_surface_to_cave(world_position: Vector3, shaft_radius: float = 2.2,
 		_delta_store.save_region(key)
 	return changed
 
+func surface_height_at(world_position: Vector3) -> float:
+	var key := world_to_region(world_position)
+	if not _regions.has(key) or not is_instance_valid(_regions[key]):
+		return NAN
+	var region: EarthforgeTerrainRegion = _regions[key]
+	return region.height_at(world_position.x, world_position.z)
+
 func active_region_count() -> int:
 	return _regions.size()
 

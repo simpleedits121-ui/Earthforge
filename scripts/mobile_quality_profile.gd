@@ -5,7 +5,7 @@ class_name EarthforgeMobileQualityProfile
 static func settings_for_tier(tier: int) -> Dictionary:
 	match clampi(tier, 0, 2):
 		0:
-			return {"shadow_distance": 22.0, "shadow_enabled": false, "foliage_density": 0.45, "lod_bias": 1, "assembly_budget_ms": 1.2, "region_radius": 1, "water_update_hz": 8, "target_fps": 60, "render_scale": 0.78}
+			return {"shadow_distance": 18.0, "shadow_enabled": false, "foliage_density": 0.45, "lod_bias": 1, "assembly_budget_ms": 1.0, "region_radius": 1, "water_update_hz": 8, "target_fps": 60, "render_scale": 0.78}
 		1:
 			return {"shadow_distance": 42.0, "shadow_enabled": true, "foliage_density": 0.70, "lod_bias": 0, "assembly_budget_ms": 2.0, "region_radius": 1, "water_update_hz": 15, "target_fps": 60, "render_scale": 0.90}
 		_:
