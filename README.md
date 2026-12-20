@@ -14,11 +14,11 @@ The current Godot source contains:
 - River strips build only intersecting tile rows and generate indices from emitted vertices, avoiding invalid triangles where the river enters or exits a streamed region.
 - Sparse 2 m cave edits expanded during density sampling so the 4 m extraction grid can detect edits between its sample points.
 - Marching-tetrahedra extraction with a cached density lattice: each grid vertex is sampled once instead of being repeatedly sampled by adjacent cubes.
-- Separate worker-generated cave visual and coarser collision meshes; the collision extraction uses twice the visual sample spacing to reduce physics geometry cost.
+- Separate worker-generated cave visual and coarser collision meshes; the collision extraction uses twice the visual sample spacing to reduce physics geometry cost. Empty collision output now leaves no empty StaticBody or CollisionShape in the scene.
 - Generated cave collision and a prototype DIG action.
 - Versioned region delta storage; cave-cell deltas load and save with region lifecycle.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
-- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips.
+- A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry and empty-collision physics-body handling, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.

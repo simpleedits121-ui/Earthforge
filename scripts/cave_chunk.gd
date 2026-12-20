@@ -80,7 +80,7 @@ func _apply_mesh_data(data: Dictionary) -> void:
 	material_override = material
 	if is_instance_valid(collision_body):
 		collision_body.queue_free()
-	collision_body = StaticBody3D.new()
+	collision_body = null
 	if collision_vertices.size() >= 3:
 		var collision_mesh := ArrayMesh.new()
 		var collision_arrays := []
@@ -93,8 +93,9 @@ func _apply_mesh_data(data: Dictionary) -> void:
 		collision_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, collision_arrays)
 		var collision := CollisionShape3D.new()
 		collision.shape = collision_mesh.create_trimesh_shape()
+		collision_body = StaticBody3D.new()
 		collision_body.add_child(collision)
-	add_child(collision_body)
+		add_child(collision_body)
 
 static func generate_mesh_bundle(field: EarthforgeDensityField) -> Dictionary:
 	# Keep the visual surface detailed while using a coarser, cheaper physics hull.
