@@ -271,7 +271,7 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 		return 0
 	var local_center := Vector2(world_position.x - float(key.x) * region_size, world_position.z - float(key.y) * region_size)
 	var safe_radius := clampf(radius, 0.5, 8.0)
-	var safe_depth := clampf(depth, 0.1, 5.0)
+	var safe_depth := clampf(depth, 0.1, 12.0)
 	var edits: Dictionary = _terrain_edits.get(key, {}).duplicate(true)
 	var edit_id := "dig_%d" % Time.get_ticks_usec()
 	edits[edit_id] = {"center_x": local_center.x, "center_z": local_center.y, "radius": safe_radius, "depth": safe_depth}
@@ -305,6 +305,36 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 			var data := EarthforgeTerrainRegion.generate_surface_data(region_size, _seed, key, grid, edits)
 			region.rebuild_surface_from_data(data, lod, edits)
 	return 1
+
+
+func connect_surface_to_cave(world_position: Vector3, shaft_radius: float = 2.2, depth: float = 15.0) -> int:
+	var key := world_to_region(world_position)
+	if not _regions.has(key) or not _density_fields.has(key):
+		return 0
+	var region: EarthforgeTerrainRegion = _regions[key]
+	var field: EarthforgeDensityField = _density_fields[key]
+	var surface_y := region.height_at(world_position.x, world_position.z)
+	var safe_depth := clampf(depth, 6.0, 28.0)
+	var safe_radius := clampf(shaft_radius, 1.0, 4.0)
+	var changed := 0
+	# Overlapping spheres form a continuous excavated shaft; the lower end joins
+	# the pre-existing underground tunnel corridor. The top overlaps the lowered
+	# heightfield excavation so the two editable systems meet.
+	var steps := maxi(4, ceili(safe_depth / 1.5))
+	for i in range(steps + 1):
+		var t := float(i) / float(steps)
+		var center := Vector3(
+			world_position.x - float(key.x) * region_size,
+			surface_y - 1.0 - safe_depth * t + 48.0,
+			world_position.z - float(key.y) * region_size
+		)
+		changed += field.carve_sphere(center, safe_radius)
+	if changed > 0:
+		if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):
+			_cave_chunks[key].request_rebuild(field)
+		_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
+		_delta_store.save_region(key)
+	return changed
 
 func active_region_count() -> int:
 	return _regions.size()

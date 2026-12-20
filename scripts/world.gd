@@ -463,11 +463,10 @@ func _dig_cave() -> void:
 		return
 	var forward := -camera.global_transform.basis.z
 	var surface_target := player.global_position + forward * 3.0
-	var surface_changed := world_streamer.excavate_surface(surface_target, 3.5, 2.0)
-	var cave_target := surface_target - Vector3(0.0, 13.0, 0.0)
-	var cave_changed := world_streamer.carve_cave(cave_target, 3.5)
+	var surface_changed := world_streamer.excavate_surface(surface_target, 2.8, 8.0)
+	var cave_changed := world_streamer.connect_surface_to_cave(surface_target, 2.2, 15.0)
 	if surface_changed > 0 and cave_changed > 0:
-		hint_label.text = "Surface excavated and underground density carved."
+		hint_label.text = "Surface shaft excavated and connected into the underground density field."
 	elif surface_changed > 0:
 		hint_label.text = "Surface excavated. Terrain edit saved."
 	elif cave_changed > 0:
