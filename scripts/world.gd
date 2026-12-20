@@ -462,6 +462,16 @@ func _build_hud() -> void:
 	var craft := _make_action_button(layer, "CRAFT", Vector2(-595, -225), Vector2(-490, -155), _craft_tool)
 	var sprint := _make_action_button(layer, "SPRINT", Vector2(-250, -305), Vector2(-145, -235), _toggle_sprint)
 	var rest := _make_action_button(layer, "REST", Vector2(-365, -305), Vector2(-260, -235), _rest_at_camp)
+	_make_action_button(layer, "BLENDER", Vector2(-145, -305), Vector2(-24, -235), _export_blender_snapshot)
+
+func _export_blender_snapshot() -> void:
+	if not is_instance_valid(hint_label):
+		return
+	var output_path := EarthforgeWorldSnapshotExporter.export_loaded_world(self)
+	if output_path.is_empty():
+		hint_label.text = "3D export failed. Check the Output panel for details."
+	else:
+		hint_label.text = "Blender-ready world exported: " + output_path
 
 func _toggle_sprint() -> void:
 	sprint_toggle = not sprint_toggle
