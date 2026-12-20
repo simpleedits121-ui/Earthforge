@@ -1,0 +1,27 @@
+name: Godot 4.8 validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  headless-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Godot 4.8
+        shell: bash
+        run: |
+          curl -L --fail --retry 3 -o godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -q godot.zip -d godot-bin
+          chmod +x godot-bin/Godot_v4.8-stable_linux.x86_64
+          sudo mv godot-bin/Godot_v4.8-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+      - name: Import and parse project
+        run: godot --headless --editor --path . --quit
+      - name: Run EARTHFORGE smoke tests
+        run: godot --headless --path . --script res://tests/earthforge_smoke_test.gd
