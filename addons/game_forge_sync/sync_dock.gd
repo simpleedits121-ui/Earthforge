@@ -20,6 +20,7 @@ var changed_count := 0
 var skipped_count := 0
 var failed_count := 0
 var tree_sha := ""
+var request_stage := "idle"
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(320, 250)
@@ -69,7 +70,8 @@ func _start_sync() -> void:
 	changed_count = 0
 	failed_count = 0
 	status_label.text = "Checking GitHub branch…"
-	var url := "https://api.github.com/repos/%s/%s/git/trees/%s?recursive=1" % [owner.uri_encode(), repo.uri_encode(), branch.uri_encode()]
+	request_stage = "commit_list"
+	var url := "https://api.github.com/repos/%s/%s/commits?sha=%s&per_page=1" % [owner.uri_encode(), repo.uri_encode(), branch.uri_encode()]
 	var error := request_node.request(url, PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: Game-Forge-Godot-Plugin"]))
 	if error != OK:
 		status_label.text = "Could not start request: " + error_string(error)
@@ -79,13 +81,41 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 		status_label.text = "GitHub request failed (HTTP %d, result %d)." % [code, result]
 		sync_button.disabled = false
 		return
-	if pending.is_empty() and tree_sha.is_empty():
+	if request_stage == "commit_list":
+		var commits = JSON.parse_string(body.get_string_from_utf8())
+		if not commits is Array or commits.is_empty():
+			status_label.text = "GitHub branch has no readable commit."
+			sync_button.disabled = false
+			return
+		var commit_sha := str(commits[0].get("sha", ""))
+		request_stage = "commit_detail"
+		var url := "https://api.github.com/repos/%s/%s/commits/%s" % [owner_edit.text.uri_encode(), repo_edit.text.uri_encode(), commit_sha]
+		var error := request_node.request(url, PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: Game-Forge-Godot-Plugin"]))
+		if error != OK:
+			status_label.text = "Could not read commit details: " + error_string(error)
+			sync_button.disabled = false
+		return
+	if request_stage == "commit_detail":
+		var commit_data = JSON.parse_string(body.get_string_from_utf8())
+		if not commit_data is Dictionary or not commit_data.has("commit"):
+			status_label.text = "GitHub returned invalid commit details."
+			sync_button.disabled = false
+			return
+		tree_sha = str(commit_data.commit.tree.sha)
+		request_stage = "tree"
+		var url := "https://api.github.com/repos/%s/%s/git/trees/%s?recursive=1" % [owner_edit.text.uri_encode(), repo_edit.text.uri_encode(), tree_sha]
+		var error := request_node.request(url, PackedStringArray(["Accept: application/vnd.github+json", "User-Agent: Game-Forge-Godot-Plugin"]))
+		if error != OK:
+			status_label.text = "Could not read Git tree: " + error_string(error)
+			sync_button.disabled = false
+		return
+	if request_stage == "tree":
 		var parsed = JSON.parse_string(body.get_string_from_utf8())
 		if not parsed is Dictionary or not parsed.has("tree"):
 			status_label.text = "GitHub returned an invalid tree."
 			sync_button.disabled = false
 			return
-		tree_sha = str(parsed.get("sha", ""))
+		request_stage = "download"
 		for entry in parsed.tree:
 			if entry.get("type", "") != "blob":
 				continue
@@ -129,6 +159,7 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 func _download_next() -> void:
 	if pending.is_empty():
 		tree_sha = ""
+		request_stage = "idle"
 		_save_state()
 		EditorInterface.get_resource_filesystem().scan()
 		status_label.text = "Sync complete · %d changed · %d failed. Same project folder rescanned." % [changed_count, failed_count]
