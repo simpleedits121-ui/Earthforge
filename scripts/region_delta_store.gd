@@ -11,7 +11,7 @@ var _dirty: Dictionary = {}
 
 func get_active_slot_id() -> String:
 	var slots := _load_slot_index()
-	var active := String(slots.get("active_slot", "survival_01"))
+	var active := String(slots.get("__active_slot", "survival_01"))
 	return active if _valid_slot_id(active) else "survival_01"
 
 func activate_save_slot(slot_id: String) -> bool:
@@ -22,8 +22,8 @@ func activate_save_slot(slot_id: String) -> bool:
 		return false
 	if not save_all_dirty() and not _dirty.is_empty():
 		return false
-	slots["active_slot"] = slot_id
-	return _write_json_atomic(SLOT_INDEX, {"version": METADATA_VERSION, "slots": slots})
+	slots["__active_slot"] = slot_id
+	return _save_slot_index(slots)
 
 func rename_save_slot(slot_id: String, display_name: String) -> bool:
 	if not _valid_slot_id(slot_id) or display_name.strip_edges().is_empty():
@@ -34,7 +34,7 @@ func rename_save_slot(slot_id: String, display_name: String) -> bool:
 	var entry: Dictionary = slots[slot_id]
 	entry["display_name"] = display_name.strip_edges().left(48)
 	slots[slot_id] = entry
-	if not _write_json_atomic(SLOT_INDEX, {"version": METADATA_VERSION, "slots": slots}):
+	if not _save_slot_index(slots):
 		return false
 	var metadata := load_world_metadata(slot_id)
 	metadata["display_name"] = entry["display_name"]
@@ -197,7 +197,17 @@ func _load_slot_index() -> Dictionary:
 	if not parsed is Dictionary or int(parsed.get("version", -1)) != METADATA_VERSION:
 		return {}
 	var slots = parsed.get("slots", {})
-	return slots.duplicate(true) if slots is Dictionary else {}
+	if not slots is Dictionary:
+		return {}
+	var result: Dictionary = slots.duplicate(true)
+	result["__active_slot"] = String(parsed.get("active_slot", "survival_01"))
+	return result
+
+func _save_slot_index(slots: Dictionary) -> bool:
+	var records := slots.duplicate(true)
+	var active := String(records.get("__active_slot", "survival_01"))
+	records.erase("__active_slot")
+	return _write_json_atomic(SLOT_INDEX, {"version": METADATA_VERSION, "active_slot": active, "slots": records})
 
 func _valid_slot_id(slot_id: String) -> bool:
 	if slot_id.is_empty() or slot_id.length() > 40:
