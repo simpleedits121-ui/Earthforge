@@ -78,7 +78,7 @@ func remove_nearest_structure(world_position: Vector3, max_distance: float = 6.0
 	streamer._delta_store.mark_dirty(best_key, "structures", "placed", bucket)
 	return streamer._delta_store.save_region(best_key)
 
-func harvest_nearest(world_position: Vector3, max_distance: float = 5.0) -> String:
+func harvest_nearest(world_position: Vector3, max_distance: float = 5.0, required_type: String = "") -> String:
 	var best_id := ""
 	var best_key := Vector2i.ZERO
 	var best_type := ""
@@ -87,11 +87,14 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0) -> Stri
 		var node: Node3D = _resource_nodes[id]
 		if not is_instance_valid(node):
 			continue
+		var node_type := String(node.get_meta("resource_type", "stone"))
+		if not required_type.is_empty() and node_type != required_type:
+			continue
 		var distance := node.global_position.distance_to(world_position)
 		if distance < best_distance:
 			best_distance = distance
 			best_id = String(id)
-			best_type = String(node.get_meta("resource_type", "stone"))
+			best_type = node_type
 			best_key = streamer.world_to_region(node.global_position)
 	if best_id.is_empty():
 		return ""
@@ -148,17 +151,17 @@ func _on_region_entered(key: Vector2i) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(key.x, key.y, _seed + 719))
 	var region: EarthforgeTerrainRegion = streamer._regions[key]
-	for i in range(4):
+	for i in range(6):
 		var local_x := rng.randf_range(7.0, streamer.region_size - 7.0)
 		var local_z := rng.randf_range(7.0, streamer.region_size - 7.0)
-		var resource_type: String = str(["wood", "stone", "ore"][rng.randi_range(0, 2)])
+		var resource_type: String = str(["wood", "stone", "ore", "herb", "herb", "herb"][i])
 		var node_id := "%d_%d_resource_%d" % [key.x, key.y, i]
 		if _harvested[id].has(node_id):
 			continue
 		var node := MeshInstance3D.new()
 		node.name = node_id
 		var mesh := SphereMesh.new()
-		mesh.radius = 0.72 if resource_type == "stone" else 0.48
+		mesh.radius = 0.72 if resource_type == "stone" else (0.30 if resource_type == "herb" else 0.48)
 		mesh.height = mesh.radius * 1.25
 		node.mesh = mesh
 		node.position = Vector3(local_x, region.height_at(float(key.x) * streamer.region_size + local_x, float(key.y) * streamer.region_size + local_z) + mesh.radius * 0.45, local_z)
