@@ -5,6 +5,7 @@ class_name EarthforgeTerrainRegion
 const GRID := 24
 const TREE_COUNT := 18
 const ROCK_COUNT := 8
+var foliage_density := 0.75
 var region_size := 64.0
 var world_seed := 481516
 var coord := Vector2i.ZERO
@@ -147,6 +148,9 @@ func rebuild_surface_from_data(data: Dictionary, new_lod_level: int, edits: Dict
 		return
 	build_from_surface_data(region_size, world_seed, coord, data, new_lod_level, edits)
 
+func set_foliage_density(value: float) -> void:
+	foliage_density = clampf(value, 0.0, 1.0)
+
 func build_extras() -> void:
 	_build_water()
 	_build_props()
@@ -210,104 +214,111 @@ func _build_water() -> void:
 func _build_props() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(coord.x, coord.y, world_seed))
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.12
-	trunk_mesh.bottom_radius = 0.20
-	trunk_mesh.height = 3.2
-	var crown_mesh := SphereMesh.new()
-	crown_mesh.radius = 1.35
-	crown_mesh.height = 2.5
-	var trunk_mat := _material(Color(0.20, 0.12, 0.075))
-	var leaf_mat := _material(Color(0.14, 0.29, 0.15))
-	var tree_root := MultiMeshInstance3D.new()
-	var tree_mm := MultiMesh.new()
-	tree_mm.transform_format = MultiMesh.TRANSFORM_3D
-	tree_mm.mesh = crown_mesh
-	tree_mm.instance_count = TREE_COUNT
-	for i in range(TREE_COUNT):
+	var tree_count := maxi(4, roundi(float(TREE_COUNT) * foliage_density))
+	var rock_count := maxi(3, roundi(float(ROCK_COUNT) * maxf(0.65, foliage_density)))
+	var grass_count := maxi(28, roundi(96.0 * foliage_density))
+	var shrub_count := maxi(5, roundi(14.0 * foliage_density))
+	var tree_positions: Array[Vector3] = []
+	var tree_scales: Array[float] = []
+	for i in range(tree_count):
 		var x := rng.randf_range(3.0, region_size - 3.0)
 		var z := rng.randf_range(3.0, region_size - 3.0)
 		var wx := float(coord.x) * region_size + x
 		var wz := float(coord.y) * region_size + z
-		var y := height_at(wx, wz)
-		var s := rng.randf_range(0.75, 1.3)
-		tree_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s * 1.2, s)), Vector3(x, y + 3.1, z)))
-	tree_root.multimesh = tree_mm
-	tree_root.material_override = _foliage_shader(Color(0.14, 0.29, 0.15), 0.055)
-	add_child(tree_root)
+		tree_positions.append(Vector3(x, height_at(wx, wz), z))
+		tree_scales.append(rng.randf_range(0.78, 1.28))
+	# One batched trunk draw and one batched, three-lobed canopy draw per region.
+	var trunk_mesh := CylinderMesh.new()
+	trunk_mesh.top_radius = 0.14
+	trunk_mesh.bottom_radius = 0.24
+	trunk_mesh.height = 3.5
 	var trunks := MultiMeshInstance3D.new()
 	var trunk_mm := MultiMesh.new()
 	trunk_mm.transform_format = MultiMesh.TRANSFORM_3D
 	trunk_mm.mesh = trunk_mesh
-	trunk_mm.instance_count = TREE_COUNT
-	rng.seed = hash(Vector3i(coord.x, coord.y, world_seed))
-	for i in range(TREE_COUNT):
-		var x := rng.randf_range(3.0, region_size - 3.0)
-		var z := rng.randf_range(3.0, region_size - 3.0)
-		var s := rng.randf_range(0.75, 1.3)
-		var y := height_at(float(coord.x) * region_size + x, float(coord.y) * region_size + z)
-		trunk_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(x, y + 1.6, z)))
+	trunk_mm.instance_count = tree_count
+	for i in range(tree_count):
+		var p := tree_positions[i]
+		var s := tree_scales[i]
+		trunk_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(p.x, p.y + 1.72 * s, p.z)))
 	trunks.multimesh = trunk_mm
-	trunks.material_override = trunk_mat
+	trunks.material_override = _material(Color(0.19, 0.105, 0.055))
 	add_child(trunks)
+	var crown_mesh := SphereMesh.new()
+	crown_mesh.radius = 1.18
+	crown_mesh.height = 2.15
+	var crowns := MultiMeshInstance3D.new()
+	var crown_mm := MultiMesh.new()
+	crown_mm.transform_format = MultiMesh.TRANSFORM_3D
+	crown_mm.mesh = crown_mesh
+	crown_mm.instance_count = tree_count * 3
+	var leaf_colors := [Color(0.075, 0.20, 0.085), Color(0.12, 0.27, 0.105), Color(0.18, 0.32, 0.13)]
+	for i in range(tree_count):
+		var p := tree_positions[i]
+		var s := tree_scales[i]
+		var base_y := p.y + 3.15 * s
+		var side := rng.randf_range(0.48, 0.66) * s
+		var offsets := [Vector3(0.0, 0.30, 0.0), Vector3(-side, -0.12, side * 0.35), Vector3(side, -0.08, -side * 0.30)]
+		for j in range(3):
+			var offset: Vector3 = offsets[j]
+			var crown_scale := Vector3(s * rng.randf_range(0.78, 1.05), s * rng.randf_range(0.92, 1.25), s * rng.randf_range(0.78, 1.05))
+			var index := i * 3 + j
+			crown_mm.set_instance_transform(index, Transform3D(Basis.from_scale(crown_scale), Vector3(p.x, base_y, p.z) + offset))
+	crowns.multimesh = crown_mm
+	crowns.material_override = _foliage_shader(leaf_colors[1], 0.035)
+	add_child(crowns)
 	var rock_mesh := SphereMesh.new()
-	rock_mesh.radius = 0.7
-	rock_mesh.height = 0.9
+	rock_mesh.radius = 0.72
+	rock_mesh.height = 0.92
 	var rocks := MultiMeshInstance3D.new()
 	var rock_mm := MultiMesh.new()
 	rock_mm.transform_format = MultiMesh.TRANSFORM_3D
 	rock_mm.mesh = rock_mesh
-	rock_mm.instance_count = ROCK_COUNT
-	rng.seed = hash(Vector3i(coord.x, coord.y, world_seed + 31))
-	for i in range(ROCK_COUNT):
+	rock_mm.instance_count = rock_count
+	for i in range(rock_count):
 		var x := rng.randf_range(2.0, region_size - 2.0)
 		var z := rng.randf_range(2.0, region_size - 2.0)
 		var y := height_at(float(coord.x) * region_size + x, float(coord.y) * region_size + z)
-		var scale := rng.randf_range(0.6, 1.4)
-		rock_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(scale * 1.3, scale * 0.75, scale)), Vector3(x, y + 0.25, z)))
+		var scale := rng.randf_range(0.65, 1.35)
+		rock_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(scale * 1.35, scale * 0.78, scale)), Vector3(x, y + 0.28, z)))
 	rocks.multimesh = rock_mm
-	rocks.material_override = _material(Color(0.34, 0.35, 0.32))
+	rocks.material_override = _material(Color(0.31, 0.32, 0.29))
 	add_child(rocks)
-	# Dense low-cost ground cover: one MultiMesh draw per tile, seeded per region.
 	var grass_mesh := PrismMesh.new()
-	grass_mesh.size = Vector3(0.12, 0.42, 0.12)
+	grass_mesh.size = Vector3(0.13, 0.48, 0.13)
 	var grass_root := MultiMeshInstance3D.new()
 	var grass_mm := MultiMesh.new()
 	grass_mm.transform_format = MultiMesh.TRANSFORM_3D
 	grass_mm.mesh = grass_mesh
-	grass_mm.instance_count = 96
-	var grass_mat := _material(Color(0.20, 0.34, 0.12))
-	grass_mat.vertex_color_use_as_albedo = false
-	grass_root.material_override = _foliage_shader(Color(0.20, 0.34, 0.12), 0.11)
-	for i in range(96):
+	grass_mm.instance_count = grass_count
+	for i in range(grass_count):
 		var x := rng.randf_range(1.0, region_size - 1.0)
 		var z := rng.randf_range(1.0, region_size - 1.0)
 		var wx := float(coord.x) * region_size + x
 		var wz := float(coord.y) * region_size + z
 		var scale := rng.randf_range(0.55, 1.35)
 		var rotation := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale, scale, scale))
-		grass_mm.set_instance_transform(i, Transform3D(rotation, Vector3(x, height_at(wx, wz) + 0.18 * scale, z)))
+		grass_mm.set_instance_transform(i, Transform3D(rotation, Vector3(x, height_at(wx, wz) + 0.20 * scale, z)))
 	grass_root.multimesh = grass_mm
+	grass_root.material_override = _foliage_shader(Color(0.18, 0.31, 0.10), 0.075)
 	add_child(grass_root)
-	# Small understory shrubs break up the repeated tree silhouettes.
 	var shrub_mesh := SphereMesh.new()
-	shrub_mesh.radius = 0.52
-	shrub_mesh.height = 0.72
+	shrub_mesh.radius = 0.56
+	shrub_mesh.height = 0.76
 	var shrubs := MultiMeshInstance3D.new()
 	var shrub_mm := MultiMesh.new()
 	shrub_mm.transform_format = MultiMesh.TRANSFORM_3D
 	shrub_mm.mesh = shrub_mesh
-	shrub_mm.instance_count = 14
-	shrub_mm.visible_instance_count = 14
-	shrubs.material_override = _foliage_shader(Color(0.12, 0.23, 0.105), 0.045)
-	for i in range(14):
+	shrub_mm.instance_count = shrub_count
+	for i in range(shrub_count):
 		var x := rng.randf_range(2.0, region_size - 2.0)
 		var z := rng.randf_range(2.0, region_size - 2.0)
 		var wx := float(coord.x) * region_size + x
 		var wz := float(coord.y) * region_size + z
-		var scale := rng.randf_range(0.7, 1.4)
-		shrub_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(scale, scale * 0.8, scale)), Vector3(x, height_at(wx, wz) + 0.32 * scale, z)))
+		var scale := rng.randf_range(0.7, 1.35)
+		shrub_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(scale, scale * 0.82, scale)), Vector3(x, height_at(wx, wz) + 0.34 * scale, z)))
 	shrubs.multimesh = shrub_mm
+	shrubs.material_override = _foliage_shader(Color(0.10, 0.22, 0.075), 0.035)
 	add_child(shrubs)
 
 func _foliage_shader(tint: Color, strength: float) -> ShaderMaterial:
@@ -340,43 +351,40 @@ func _terrain_shader() -> Shader:
 shader_type spatial;
 render_mode world_vertex_coords, cull_disabled;
 varying vec3 world_pos;
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+float noise2(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 void vertex() {
 	world_pos = VERTEX;
 }
-float hash31(vec3 p) {
-	p = fract(p * 0.1031);
-	p += dot(p, p.yzx + 33.33);
-	return fract((p.x + p.y) * p.z);
-}
-float noise3(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float n000 = hash31(i);
-	float n100 = hash31(i + vec3(1,0,0));
-	float n010 = hash31(i + vec3(0,1,0));
-	float n110 = hash31(i + vec3(1,1,0));
-	float n001 = hash31(i + vec3(0,0,1));
-	float n101 = hash31(i + vec3(1,0,1));
-	float n011 = hash31(i + vec3(0,1,1));
-	float n111 = hash31(i + vec3(1,1,1));
-	return mix(mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
-		mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),f.z);
-}
 void fragment() {
-	float broad = noise3(world_pos * 0.11);
-	float fine = noise3(world_pos * 0.72);
-	float slope = 1.0 - dot(normalize(NORMAL), vec3(0.0,1.0,0.0));
-	vec3 grass_a = vec3(0.105,0.205,0.095);
-	vec3 grass_b = vec3(0.235,0.315,0.135);
-	vec3 soil = vec3(0.245,0.185,0.115);
-	vec3 stone = vec3(0.34,0.335,0.30);
-	vec3 grass = mix(grass_a, grass_b, smoothstep(0.18,0.82,broad*0.72+fine*0.28));
-	vec3 ground = mix(soil, grass, smoothstep(0.12,0.42,world_pos.y + 1.5));
-	ground = mix(ground, stone, smoothstep(0.28,0.62,slope));
-	ground *= 0.91 + fine * 0.16;
+	float macro = noise2(world_pos.xz * 0.075);
+	float detail = noise2(world_pos.xz * 0.42);
+	float slope = 1.0 - clamp(dot(normalize(NORMAL), vec3(0.0, 1.0, 0.0)), 0.0, 1.0);
+	float altitude = smoothstep(6.0, 15.0, world_pos.y);
+	vec3 deep_grass = vec3(0.075, 0.17, 0.065);
+	vec3 sun_grass = vec3(0.20, 0.29, 0.105);
+	vec3 dry_soil = vec3(0.27, 0.20, 0.12);
+	vec3 rock = vec3(0.32, 0.32, 0.29);
+	vec3 grass = mix(deep_grass, sun_grass, smoothstep(0.18, 0.82, macro * 0.68 + detail * 0.32));
+	vec3 ground = mix(dry_soil, grass, smoothstep(-1.5, 2.5, world_pos.y));
+	ground = mix(ground, rock, smoothstep(0.22, 0.62, slope) * 0.82);
+	ground = mix(ground, rock * 0.92, altitude * 0.45);
+	ground *= 0.90 + detail * 0.18;
 	ALBEDO = ground;
-	ROUGHNESS = 0.94;
+	ROUGHNESS = 0.96;
 }
 """
 	return shader

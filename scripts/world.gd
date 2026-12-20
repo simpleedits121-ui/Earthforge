@@ -215,24 +215,25 @@ func _build_environment() -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.48, 0.53, 0.56)
-	env.ambient_light_energy = 0.65
+	env.ambient_light_color = Color(0.54, 0.58, 0.52)
+	env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.58, 0.68, 0.72)
-	env.fog_density = 0.0020
-	env.fog_sky_affect = 0.72
-	env.ambient_light_energy = 0.72
+	env.fog_density = 0.00125
+	env.fog_sky_affect = 0.58
+	env.ambient_light_energy = 0.78
 	env.ssr_enabled = false
 	env.ssil_enabled = false
 	world_env.environment = env
 	add_child(world_env)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42, -28, 0)
-	sun.light_energy = 1.25
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 65.0
+	sun.light_energy = 1.45
+	sun.light_color = Color(1.0, 0.91, 0.76)
+	sun.shadow_enabled = false
+	sun.directional_shadow_max_distance = 42.0
 	add_child(sun)
 
 func _height(x: float, z: float) -> float:

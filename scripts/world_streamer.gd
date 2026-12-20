@@ -26,6 +26,8 @@ var _dirty_surface: Dictionary = {}
 var _surface_edit_versions: Dictionary = {}
 var _worker_surface_version := 0
 var _cave_chunks: Dictionary = {}
+var _caves_queued: Dictionary = {}
+var _foliage_density := 0.75
 var _worker_running := false
 
 signal region_entered(region: Vector2i)
@@ -47,6 +49,7 @@ func configure(world_seed: int) -> void:
 func set_quality_tier(tier: int) -> void:
 	var settings := EarthforgeMobileQualityProfile.settings_for_tier(tier)
 	active_radius = int(settings["region_radius"])
+	_foliage_density = float(settings["foliage_density"])
 	generation_budget = 1
 	if is_instance_valid(_assembly_budget):
 		_assembly_budget.max_steps_per_frame = 1
@@ -64,6 +67,7 @@ func _process(delta: float) -> void:
 				_last_center = center
 			_refresh(center)
 	_poll_worker()
+	_schedule_nearby_caves()
 	_start_next_job()
 
 func _poll_worker() -> void:
@@ -118,12 +122,27 @@ func _poll_worker() -> void:
 	cave.name = "Cave_%d_%d" % [_worker_key.x, _worker_key.y]
 	cave.position = Vector3.ZERO
 	region.add_child(cave)
-	_assembly_budget.enqueue(region.name, "cave_mesh", Callable(cave, "rebuild").bind(density))
 	_cave_chunks[_worker_key] = cave
+	_caves_queued.erase(_worker_key)
+	region.set_foliage_density(_foliage_density)
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
 	_queue_lod_correction(_worker_key)
 
+
+func _schedule_nearby_caves() -> void:
+	var viewer := get_viewport().get_camera_3d()
+	if viewer == null:
+		return
+	for key in _density_fields.keys():
+		if _caves_queued.has(key) or not _cave_chunks.has(key):
+			continue
+		var center := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
+		if viewer.global_position.distance_to(center) <= region_size * 1.15:
+			var cave: EarthforgeCaveChunk = _cave_chunks[key]
+			var density: EarthforgeDensityField = _density_fields[key]
+			_caves_queued[key] = true
+			_assembly_budget.enqueue(String(_regions[key].name), "cave_mesh", Callable(cave, "rebuild").bind(density))
 
 func _queue_lod_correction(key: Vector2i) -> void:
 	# A worker can finish after the camera crosses a region boundary. Re-check
@@ -238,6 +257,7 @@ func _refresh(center: Vector2i) -> void:
 				_delta_store.save_region(key)
 				_density_fields.erase(key)
 			_cave_chunks.erase(key)
+			_caves_queued.erase(key)
 			_assembly_budget.cancel_owner(String(node.name))
 			_pending_rebuild.erase(key)
 			if is_instance_valid(node):
