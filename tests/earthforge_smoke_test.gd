@@ -151,6 +151,59 @@ func _run() -> void:
 	writer.free()
 	reader.free()
 
+
+	# Save-slot index, metadata, migration and write-ahead journal recovery.
+	var slot_id := "phase3_slot_test"
+	if not writer.create_save_slot(slot_id, {"display_name": "Phase 3 Test", "world_seed": 998877}):
+		failures += _fail("save slot creation")
+	if writer.create_save_slot("../invalid", {}):
+		failures += _fail("save slot accepted path traversal")
+	var slots := writer.list_save_slots()
+	var found_slot := false
+	for slot in slots:
+		if slot.get("slot_id", "") == slot_id and slot.get("display_name", "") == "Phase 3 Test":
+			found_slot = true
+	if not found_slot:
+		failures += _fail("save slot index round trip")
+	var metadata := writer.load_world_metadata(slot_id)
+	if metadata.get("world_seed", 0) != 998877:
+		failures += _fail("world metadata round trip")
+	if not writer.save_world_state(slot_id, {"world_seed": 998877, "hunger": 71.0}):
+		failures += _fail("slot player state save")
+	var slot_state := writer.load_world_state(slot_id)
+	if slot_state.get("schema_version", 0) != EarthforgeRegionDeltaStore.VERSION or slot_state.get("hunger", 0.0) != 71.0:
+		failures += _fail("slot state schema round trip")
+	# Simulate an interrupted transaction: a valid journal with a newer payload
+	# must be replayed before the next read.
+	var journal_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/player_state.json.journal" % slot_id)
+	var journal_file := FileAccess.open(journal_path, FileAccess.WRITE)
+	if journal_file == null:
+		failures += _fail("journal fixture creation")
+	else:
+		journal_file.store_string(JSON.stringify({"version": 1, "payload": {"version": 2, "state": {"world_seed": 998877, "hunger": 22.0}}}))
+		journal_file.close()
+	var recovered := writer.load_world_state(slot_id)
+	if recovered.get("hunger", 0.0) != 22.0:
+		failures += _fail("write-ahead journal recovery")
+	# A legacy v1 player-state envelope upgrades in memory without dropping fields.
+	var legacy_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/player_state.json" % slot_id)
+	var legacy_file := FileAccess.open(legacy_path, FileAccess.WRITE)
+	if legacy_file != null:
+		legacy_file.store_string(JSON.stringify({"version": 1, "state": {"hunger": 55.0, "inventory": {"wood": 4}}}))
+		legacy_file.close()
+	var legacy_state := writer.load_world_state(slot_id)
+	if legacy_state.get("schema_version", 0) != 2 or legacy_state.get("world_seed", 0) != 481516 or legacy_state.get("inventory", {}).get("wood", 0) != 4:
+		failures += _fail("legacy player-state migration")
+	var slot_dir := ProjectSettings.globalize_path("user://earthforge/worlds/%s" % slot_id)
+	var slot_files := DirAccess.open(slot_dir)
+	if slot_files != null:
+		for filename in slot_files.get_files():
+			DirAccess.remove_absolute(slot_dir.path_join(filename))
+		DirAccess.remove_absolute(slot_dir)
+	var index_path := ProjectSettings.globalize_path("user://earthforge/slots.json")
+	if FileAccess.file_exists(index_path):
+		DirAccess.remove_absolute(index_path)
+
 	if failures == 0:
 		print("EARTHFORGE SMOKE TESTS PASSED")
 	else:

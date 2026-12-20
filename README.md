@@ -37,10 +37,10 @@ The current Godot source contains:
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
 ## Phase 3 — world persistence
-Region edits and player state now persist independently. The player snapshot includes inventory, tool durability, survival meters, day/night time, player position and camera/player rotation. State is saved every 30 seconds and on world exit. Region and player-state JSON writes now use temporary files, backup/rename replacement and backup recovery on read. Remaining persistence work includes save-slot management, world metadata/seed migration, crash-safe journal validation and broader lifecycle round-trip coverage.
+Region edits and player state persist independently. Player snapshots include inventory, tool durability, survival meters, day/night time, player position and camera/player rotation. Save slots have validated IDs, a persistent slot index, per-slot world metadata, schema-versioned snapshots and a v1-to-v2 player-state migration path. JSON writes use a write-ahead journal plus temporary-file/backup replacement; the next read can replay an interrupted write. Region deltas accept the previous v1 envelope and normalize it to the current category schema on save. Slot metadata and state are stored under `user://earthforge/worlds/<slot_id>/`.
 
 ## Next engineering targets
-Save-slot management, world metadata/seed migration, crash-safe journal validation, structure snapping/blueprints, full neighbour-aware LOD transition stitching, region pooling and on-device profiling.
+Active-slot UI and deletion/backup management, richer world-seed migration tooling, structure snapping/blueprints, full neighbour-aware LOD transition stitching, region pooling and on-device profiling.
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.
