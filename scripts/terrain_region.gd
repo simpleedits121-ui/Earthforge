@@ -106,10 +106,8 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var surface := MeshInstance3D.new()
 	surface.mesh = mesh
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 1.0
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var material := ShaderMaterial.new()
+	material.shader = _terrain_shader()
 	surface.material_override = material
 	_surface_root.add_child(surface)
 	var body := StaticBody3D.new()
@@ -206,12 +204,8 @@ func _build_water() -> void:
 	water_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var water := MeshInstance3D.new()
 	water.mesh = water_mesh
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.10, 0.34, 0.43, 0.88)
-	material.roughness = 0.22
-	material.metallic = 0.12
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var material := ShaderMaterial.new()
+	material.shader = _water_shader()
 	water.material_override = material
 	add_child(water)
 
@@ -276,6 +270,118 @@ func _build_props() -> void:
 	rocks.multimesh = rock_mm
 	rocks.material_override = _material(Color(0.34, 0.35, 0.32))
 	add_child(rocks)
+	# Dense low-cost ground cover: one MultiMesh draw per tile, seeded per region.
+	var grass_mesh := PrismMesh.new()
+	grass_mesh.size = Vector3(0.12, 0.42, 0.12)
+	var grass_root := MultiMeshInstance3D.new()
+	var grass_mm := MultiMesh.new()
+	grass_mm.transform_format = MultiMesh.TRANSFORM_3D
+	grass_mm.mesh = grass_mesh
+	grass_mm.instance_count = 96
+	var grass_mat := _material(Color(0.20, 0.34, 0.12))
+	grass_mat.vertex_color_use_as_albedo = false
+	grass_root.material_override = grass_mat
+	for i in range(96):
+		var x := rng.randf_range(1.0, region_size - 1.0)
+		var z := rng.randf_range(1.0, region_size - 1.0)
+		var wx := float(coord.x) * region_size + x
+		var wz := float(coord.y) * region_size + z
+		var scale := rng.randf_range(0.55, 1.35)
+		var rotation := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(scale, scale, scale))
+		grass_mm.set_instance_transform(i, Transform3D(rotation, Vector3(x, height_at(wx, wz) + 0.18 * scale, z)))
+	grass_root.multimesh = grass_mm
+	add_child(grass_root)
+	# Small understory shrubs break up the repeated tree silhouettes.
+	var shrub_mesh := SphereMesh.new()
+	shrub_mesh.radius = 0.52
+	shrub_mesh.height = 0.72
+	var shrubs := MultiMeshInstance3D.new()
+	var shrub_mm := MultiMesh.new()
+	shrub_mm.transform_format = MultiMesh.TRANSFORM_3D
+	shrub_mm.mesh = shrub_mesh
+	shrub_mm.instance_count = 14
+	shrub_mm.visible_instance_count = 14
+	shrubs.material_override = _material(Color(0.12, 0.23, 0.105))
+	for i in range(14):
+		var x := rng.randf_range(2.0, region_size - 2.0)
+		var z := rng.randf_range(2.0, region_size - 2.0)
+		var wx := float(coord.x) * region_size + x
+		var wz := float(coord.y) * region_size + z
+		var scale := rng.randf_range(0.7, 1.4)
+		shrub_mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(scale, scale * 0.8, scale)), Vector3(x, height_at(wx, wz) + 0.32 * scale, z)))
+	shrubs.multimesh = shrub_mm
+	add_child(shrubs)
+
+func _terrain_shader() -> Shader:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode world_vertex_coords, cull_disabled;
+varying vec3 world_pos;
+void vertex() {
+	world_pos = VERTEX;
+}
+float hash31(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+float noise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float n000 = hash31(i);
+	float n100 = hash31(i + vec3(1,0,0));
+	float n010 = hash31(i + vec3(0,1,0));
+	float n110 = hash31(i + vec3(1,1,0));
+	float n001 = hash31(i + vec3(0,0,1));
+	float n101 = hash31(i + vec3(1,0,1));
+	float n011 = hash31(i + vec3(0,1,1));
+	float n111 = hash31(i + vec3(1,1,1));
+	return mix(mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
+		mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),f.z);
+}
+void fragment() {
+	float broad = noise3(world_pos * 0.11);
+	float fine = noise3(world_pos * 0.72);
+	float slope = 1.0 - dot(normalize(NORMAL), vec3(0.0,1.0,0.0));
+	vec3 grass_a = vec3(0.105,0.205,0.095);
+	vec3 grass_b = vec3(0.235,0.315,0.135);
+	vec3 soil = vec3(0.245,0.185,0.115);
+	vec3 stone = vec3(0.34,0.335,0.30);
+	vec3 grass = mix(grass_a, grass_b, smoothstep(0.18,0.82,broad*0.72+fine*0.28));
+	vec3 ground = mix(soil, grass, smoothstep(0.12,0.42,world_pos.y + 1.5));
+	ground = mix(ground, stone, smoothstep(0.28,0.62,slope));
+	ground *= 0.91 + fine * 0.16;
+	ALBEDO = ground;
+	ROUGHNESS = 0.94;
+}
+"""
+	return shader
+
+func _water_shader() -> Shader:
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+uniform vec3 deep_color : source_color = vec3(0.025,0.16,0.22);
+uniform vec3 shallow_color : source_color = vec3(0.12,0.39,0.43);
+varying vec3 world_pos;
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+	VERTEX.y += sin(VERTEX.x * 0.48 + TIME * 1.25) * 0.035;
+	VERTEX.y += cos(VERTEX.z * 0.31 + TIME * 0.85) * 0.025;
+}
+void fragment() {
+	float wave = sin(world_pos.x * 0.34 + TIME * 1.1) * cos(world_pos.z * 0.27 - TIME * 0.72);
+	float glint = smoothstep(0.78,0.98,wave);
+	ALBEDO = mix(deep_color, shallow_color, 0.42 + wave * 0.12);
+	ALBEDO = mix(ALBEDO, vec3(0.52,0.72,0.70), glint * 0.32);
+	ROUGHNESS = 0.19;
+	METALLIC = 0.08;
+}
+"""
+	return shader
 
 func _material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
