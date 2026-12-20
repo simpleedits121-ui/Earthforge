@@ -38,7 +38,7 @@ jobs:
 
       - name: Install Godot 4.8
         run: |
-          curl -L --fail --retry 3 https://github.com/godotengine/godot/releases/download/4.8-stable/godot-4.8-stable_linux.x86_64.zip -o godot.zip
+          curl -L --fail --retry 3 https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o godot.zip
           unzip -q godot.zip -d godot-bin
           chmod +x godot-bin/Godot_v4.8-stable_linux.x86_64
           echo "$PWD/godot-bin" >> "$GITHUB_PATH"
@@ -58,8 +58,6 @@ jobs:
 
       - name: Export full-screen Android APK
         env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         run: |
           mkdir -p build
           Godot_v4.8-stable_linux.x86_64 --headless --path "$PWD" --export-debug "Game Forge Android" "$PWD/build/EARTHFORGE-Game-Forge.apk"
