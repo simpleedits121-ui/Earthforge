@@ -4,6 +4,8 @@ class_name EarthforgeWorldEditSystem
 
 var streamer: EarthforgeWorldStreamer
 var inventory: Dictionary = {"wood": 0, "stone": 0, "ore": 0}
+var tool_durability := 0
+const WORLD_ID := "survival_01"
 var _structures: Dictionary = {}
 var _resource_nodes: Dictionary = {}
 var _harvested: Dictionary = {}
@@ -12,6 +14,12 @@ var _seed := 481516
 func configure(world_streamer: EarthforgeWorldStreamer, world_seed: int = 481516) -> void:
 	streamer = world_streamer
 	_seed = world_seed
+	var state := streamer._delta_store.load_world_state(WORLD_ID)
+	var saved_inventory = state.get("inventory", {})
+	if saved_inventory is Dictionary:
+		for item in inventory.keys():
+			inventory[item] = maxi(0, int(saved_inventory.get(item, 0)))
+	tool_durability = clampi(int(state.get("tool_durability", 0)), 0, 100)
 	streamer.region_entered.connect(_on_region_entered)
 	streamer.region_exited.connect(_on_region_exited)
 	for key in streamer._regions.keys():
@@ -19,6 +27,8 @@ func configure(world_streamer: EarthforgeWorldStreamer, world_seed: int = 481516
 
 func place_structure(world_position: Vector3, kind: String = "foundation") -> bool:
 	if not is_instance_valid(streamer):
+		return false
+	if int(inventory.get("wood", 0)) < 4 or int(inventory.get("stone", 0)) < 2:
 		return false
 	var key := streamer.world_to_region(world_position)
 	if not streamer._regions.has(key):
@@ -31,10 +41,14 @@ func place_structure(world_position: Vector3, kind: String = "foundation") -> bo
 	var record := {"id": id, "kind": kind, "x": local_x, "y": y, "z": local_z, "rotation": 0.0}
 	var bucket: Dictionary = _structures.get(_region_id(key), {})
 	bucket[id] = record
+	inventory["wood"] = int(inventory["wood"]) - 4
+	inventory["stone"] = int(inventory["stone"]) - 2
 	_structures[_region_id(key)] = bucket
 	_create_structure_node(key, record)
 	streamer._delta_store.mark_dirty(key, "structures", "placed", bucket)
-	return streamer._delta_store.save_region(key)
+	var saved := streamer._delta_store.save_region(key)
+	_save_player_state()
+	return saved
 
 func remove_nearest_structure(world_position: Vector3, max_distance: float = 6.0) -> bool:
 	var best_id := ""
@@ -81,6 +95,9 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0) -> Stri
 			best_key = streamer.world_to_region(node.global_position)
 	if best_id.is_empty():
 		return ""
+	if tool_durability <= 0:
+		return "Craft a pickaxe first."
+	tool_durability -= 1
 	var amount := 2 if best_type == "stone" else 1
 	inventory[best_type] = int(inventory.get(best_type, 0)) + amount
 	_harvested[_region_id(best_key)][best_id] = true
@@ -88,10 +105,24 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0) -> Stri
 	_resource_nodes.erase(best_id)
 	streamer._delta_store.mark_dirty(best_key, "resources", "harvested", _harvested[_region_id(best_key)])
 	streamer._delta_store.save_region(best_key)
-	return "%s +%d" % [best_type, amount]
+	_save_player_state()
+	return "%s +%d (tool %d%%)" % [best_type, amount, tool_durability]
+
+func craft_pickaxe() -> bool:
+	if int(inventory.get("wood", 0)) < 3 or int(inventory.get("stone", 0)) < 2:
+		return false
+	inventory["wood"] = int(inventory["wood"]) - 3
+	inventory["stone"] = int(inventory["stone"]) - 2
+	tool_durability = 100
+	_save_player_state()
+	return true
 
 func inventory_text() -> String:
-	return "WOOD %d  STONE %d  ORE %d" % [int(inventory.get("wood", 0)), int(inventory.get("stone", 0)), int(inventory.get("ore", 0))]
+	return "WOOD %d  STONE %d  ORE %d  PICK %d%%" % [int(inventory.get("wood", 0)), int(inventory.get("stone", 0)), int(inventory.get("ore", 0)), tool_durability]
+
+func _save_player_state() -> void:
+	if is_instance_valid(streamer) and is_instance_valid(streamer._delta_store):
+		streamer._delta_store.save_world_state(WORLD_ID, {"inventory": inventory, "tool_durability": tool_durability})
 
 func _on_region_entered(key: Vector2i) -> void:
 	if not is_instance_valid(streamer) or not streamer._regions.has(key):

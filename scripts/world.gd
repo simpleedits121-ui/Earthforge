@@ -435,6 +435,7 @@ func _build_hud() -> void:
 	var mine := _make_action_button(layer, "MINE", Vector2(-250, -225), Vector2(-145, -155), _mine_resource)
 	var build := _make_action_button(layer, "BUILD", Vector2(-365, -225), Vector2(-260, -155), _place_structure)
 	var remove := _make_action_button(layer, "REMOVE", Vector2(-480, -225), Vector2(-375, -155), _remove_structure)
+	var craft := _make_action_button(layer, "CRAFT", Vector2(-595, -225), Vector2(-490, -155), _craft_tool)
 
 func _forage() -> void:
 	hunger = minf(100.0, hunger + 28.0)
@@ -512,3 +513,11 @@ func _remove_structure() -> void:
 		hint_label.text = "Nearest structure removed and saved."
 	else:
 		hint_label.text = "No placed structure close enough."
+
+func _craft_tool() -> void:
+	if not is_instance_valid(edit_system):
+		return
+	if edit_system.craft_pickaxe():
+		hint_label.text = "Pickaxe crafted. 100% durability."
+	else:
+		hint_label.text = "Pickaxe needs 3 wood and 2 stone."

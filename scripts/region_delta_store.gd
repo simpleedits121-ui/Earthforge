@@ -83,3 +83,28 @@ func _region_id(region: Vector2i) -> String:
 
 func _path(region: Vector2i) -> String:
 	return ROOT.path_join(world_id).path_join("region_%d_%d.delta.json" % [region.x, region.y])
+
+func save_world_state(world_id: String, state: Dictionary) -> bool:
+	var directory := ROOT.path_join(world_id)
+	var absolute := ProjectSettings.globalize_path(directory)
+	if not DirAccess.dir_exists_absolute(absolute):
+		if DirAccess.make_dir_recursive_absolute(absolute) != OK:
+			return false
+	var file := FileAccess.open(directory.path_join("player_state.json"), FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify({"version": VERSION, "state": state}))
+	return file.get_error() == OK
+
+func load_world_state(world_id: String) -> Dictionary:
+	var path := ROOT.path_join(world_id).path_join("player_state.json")
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parsed = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary or int(parsed.get("version", -1)) != VERSION:
+		return {}
+	var state = parsed.get("state", {})
+	return state.duplicate(true) if state is Dictionary else {}

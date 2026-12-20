@@ -135,9 +135,17 @@ func _run() -> void:
 		failures += _fail("region save lost newly persisted structure edits")
 	if not merged.get("resources", {}).get("harvested", {}).get("node_a", false):
 		failures += _fail("region save lost harvested resource state")
+	if not writer.save_world_state(test_world_id, {"inventory": {"wood": 7, "stone": 3}, "tool_durability": 42}):
+		failures += _fail("player state save")
+	var player_state := reader.load_world_state(test_world_id)
+	if player_state.get("inventory", {}).get("wood", 0) != 7 or player_state.get("tool_durability", 0) != 42:
+		failures += _fail("player inventory/tool state round trip")
 	var save_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/region_%d_%d.delta.json" % [test_world_id, region_key.x, region_key.y])
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)
+	var player_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/player_state.json" % test_world_id)
+	if FileAccess.file_exists(player_path):
+		DirAccess.remove_absolute(player_path)
 	writer.free()
 	reader.free()
 
