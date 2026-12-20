@@ -51,11 +51,16 @@ func place_structure(world_position: Vector3, kind: String = "foundation") -> bo
 	if not streamer._delta_store.save_region(key):
 		streamer._delta_store.mark_dirty(key, "structures", "placed", previous_bucket)
 		return false
-	_structures[region_id] = next_bucket
+	var previous_inventory := inventory.duplicate(true)
 	inventory["wood"] = int(inventory["wood"]) - 4
 	inventory["stone"] = int(inventory["stone"]) - 2
+	if not _save_player_state():
+		inventory = previous_inventory
+		streamer._delta_store.mark_dirty(key, "structures", "placed", previous_bucket)
+		streamer._delta_store.save_region(key)
+		return false
+	_structures[region_id] = next_bucket
 	_create_structure_node(key, record)
-	_save_player_state()
 	return true
 
 func remove_nearest_structure(world_position: Vector3, max_distance: float = 6.0) -> bool:
@@ -144,12 +149,13 @@ func craft_pickaxe() -> bool:
 func inventory_text() -> String:
 	return "WOOD %d  STONE %d  ORE %d  PICK %d%%" % [int(inventory.get("wood", 0)), int(inventory.get("stone", 0)), int(inventory.get("ore", 0)), tool_durability]
 
-func _save_player_state() -> void:
-	if is_instance_valid(streamer) and is_instance_valid(streamer._delta_store):
-		var state := streamer._delta_store.load_world_state(_slot_id())
-		state["inventory"] = inventory.duplicate(true)
-		state["tool_durability"] = tool_durability
-		streamer._delta_store.save_world_state(_slot_id(), state)
+func _save_player_state() -> bool:
+	if not is_instance_valid(streamer) or not is_instance_valid(streamer._delta_store):
+		return false
+	var state := streamer._delta_store.load_world_state(_slot_id())
+	state["inventory"] = inventory.duplicate(true)
+	state["tool_durability"] = tool_durability
+	return streamer._delta_store.save_world_state(_slot_id(), state)
 
 func _on_region_entered(key: Vector2i) -> void:
 	if not is_instance_valid(streamer) or not streamer._regions.has(key):
