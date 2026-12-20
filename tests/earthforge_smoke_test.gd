@@ -21,6 +21,18 @@ func _run() -> void:
 		if absf(shared_near[fine_index].y - shared_east[coarse_index].y) > 0.0001:
 			failures += _fail("east/west shared-edge height mismatch")
 			break
+	# Surface excavation must lower its center, leave the outside untouched, and serialize as primitive JSON.
+	var surface_edit := {"test_dig": {"center_x": 32.0, "center_z": 32.0, "radius": 5.0, "depth": 2.0}}
+	var base_height := EarthforgeTerrainRegion._height_seed(32.0, 32.0, 481516)
+	var dug_height := EarthforgeTerrainRegion._height_seed(32.0, 32.0, 481516, surface_edit)
+	if dug_height >= base_height - 1.9:
+		failures += _fail("surface excavation delta did not lower terrain center")
+	var outside_height := EarthforgeTerrainRegion._height_seed(48.0, 48.0, 481516, surface_edit)
+	if absf(outside_height - EarthforgeTerrainRegion._height_seed(48.0, 48.0, 481516)) > 0.0001:
+		failures += _fail("surface excavation changed terrain outside its radius")
+	if not JSON.stringify(surface_edit).contains("center_x"):
+		failures += _fail("surface edit did not serialize as primitive JSON data")
+
 	var lod_region := EarthforgeTerrainRegion.new()
 	lod_region.build_from_surface_data(64.0, 481516, Vector2i(0, 0), near, 2)
 	if lod_region.lod_level != 2:

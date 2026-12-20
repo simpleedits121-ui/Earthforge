@@ -27,7 +27,11 @@ static func _height_seed(x: float, z: float, seed_value: int, edits: Dictionary 
 	for value in edits.values():
 		if not value is Dictionary:
 			continue
-		var center: Vector2 = value.get("center", Vector2.ZERO)
+		var center := Vector2.ZERO
+		if value.has("center_x") and value.has("center_z"):
+			center = Vector2(float(value["center_x"]), float(value["center_z"]))
+		elif value.get("center", null) is Vector2:
+			center = value["center"]
 		var radius := maxf(0.1, float(value.get("radius", 1.0)))
 		var depth := maxf(0.0, float(value.get("depth", 0.0)))
 		var distance := Vector2(x, z).distance_to(center)

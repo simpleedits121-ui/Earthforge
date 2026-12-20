@@ -23,6 +23,8 @@ var _delta_store: EarthforgeRegionDeltaStore
 var _density_fields: Dictionary = {}
 var _terrain_edits: Dictionary = {}
 var _dirty_surface: Dictionary = {}
+var _surface_edit_versions: Dictionary = {}
+var _worker_surface_version := 0
 var _cave_chunks: Dictionary = {}
 var _worker_running := false
 
@@ -71,6 +73,8 @@ func _poll_worker() -> void:
 		return
 	var data: Dictionary = _worker.wait_to_finish()
 	var rebuilding := _worker_rebuild
+	var completed_key := _worker_key
+	var completed_version := _worker_surface_version
 	_worker_rebuild = false
 	_worker = null
 	_worker_running = false
@@ -85,11 +89,15 @@ func _poll_worker() -> void:
 		push_warning("EARTHFORGE: terrain worker returned no data for %s" % str(_worker_key))
 		return
 	if rebuilding:
-		if _regions.has(_worker_key) and is_instance_valid(_regions[_worker_key]):
-			var existing: EarthforgeTerrainRegion = _regions[_worker_key]
-			existing.rebuild_surface_from_data(data, _worker_lod, _terrain_edits.get(_worker_key, {}))
-			_dirty_surface.erase(_worker_key)
-			_queue_lod_correction(_worker_key)
+		if _regions.has(completed_key) and is_instance_valid(_regions[completed_key]):
+			# Discard stale geometry when another excavation arrived during this worker job.
+			if completed_version == int(_surface_edit_versions.get(completed_key, 0)):
+				var existing: EarthforgeTerrainRegion = _regions[completed_key]
+				existing.rebuild_surface_from_data(data, _worker_lod, _terrain_edits.get(completed_key, {}))
+				_dirty_surface.erase(completed_key)
+				_queue_lod_correction(completed_key)
+			elif not _pending_rebuild.has(completed_key):
+				_pending_rebuild.append(completed_key)
 		_worker_rebuild = false
 		return
 	if _regions.has(_worker_key):
@@ -170,11 +178,12 @@ func _start_next_job() -> void:
 				neighbour_levels.append(neighbour.lod_level)
 		_worker_lod = EarthforgeTerrainLOD.constrain_to_neighbours(desired_lod, neighbour_levels)
 		_worker_rebuild = is_rebuild
+		_worker_surface_version = int(_surface_edit_versions.get(key, 0))
 		var grid := EarthforgeTerrainLOD.grid_for_level(_worker_lod)
 		_worker = Thread.new()
-		var edits: Dictionary = _terrain_edits.get(key, {})
-		if is_rebuild and _delta_store != null:
-			edits = _delta_store.get_delta(key).get("terrain", {}).get("surface", {})
+		var edits: Dictionary = _terrain_edits.get(key, {}).duplicate(true)
+		if _delta_store != null and (is_rebuild or not _terrain_edits.has(key)):
+			edits = _delta_store.get_delta(key).get("terrain", {}).get("surface", {}).duplicate(true)
 			_terrain_edits[key] = edits
 		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
 		var error := _worker.start(task)
@@ -265,17 +274,13 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 	var safe_depth := clampf(depth, 0.1, 5.0)
 	var edits: Dictionary = _terrain_edits.get(key, {}).duplicate(true)
 	var edit_id := "dig_%d" % Time.get_ticks_usec()
-	edits[edit_id] = {"center": local_center, "radius": safe_radius, "depth": safe_depth}
+	edits[edit_id] = {"center_x": local_center.x, "center_z": local_center.y, "radius": safe_radius, "depth": safe_depth}
+	_surface_edit_versions[key] = int(_surface_edit_versions.get(key, 0)) + 1
 	_terrain_edits[key] = edits
 	_dirty_surface[key] = true
 	_delta_store.mark_dirty(key, "terrain", "surface", edits)
 	_delta_store.save_region(key)
 	var region: EarthforgeTerrainRegion = _regions[key]
-	var viewer := get_viewport().get_camera_3d()
-	var distance := 0.0
-	if viewer != null:
-		var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
-		distance = viewer.global_position.distance_to(point)
 	var lod := region.lod_level
 	var grid := EarthforgeTerrainLOD.grid_for_level(lod)
 	var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
@@ -289,6 +294,7 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 		_worker_key = key
 		_worker_lod = lod
 		_worker_rebuild = true
+		_worker_surface_version = int(_surface_edit_versions.get(key, 0))
 		_worker = Thread.new()
 		var err := _worker.start(task)
 		if err == OK:
