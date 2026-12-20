@@ -167,15 +167,15 @@ func create_save_slot(slot_id: String, metadata: Dictionary = {}) -> bool:
 	var slots := _load_slot_index()
 	if slots.has(slot_id):
 		return false
-	if not _ensure_directory(_slot_path(slot_id)):
-		return false
 	var entry := metadata.duplicate(true)
 	entry["slot_id"] = slot_id
 	entry["created_unix_time"] = int(Time.get_unix_time_from_system())
-	slots[slot_id] = entry
-	if not _write_json_atomic(SLOT_INDEX, {"version": METADATA_VERSION, "slots": slots}):
+	# Persist slot metadata first, then update the index through the shared writer.
+	# This preserves the currently selected slot instead of silently resetting it.
+	if not save_world_metadata(slot_id, entry):
 		return false
-	return save_world_metadata(slot_id, entry)
+	slots[slot_id] = entry
+	return _save_slot_index(slots)
 
 func list_save_slots() -> Array[Dictionary]:
 	var slots := _load_slot_index()

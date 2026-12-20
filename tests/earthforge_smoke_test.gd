@@ -167,8 +167,17 @@ func _run() -> void:
 
 	# Save-slot index, metadata, migration and write-ahead journal recovery.
 	var slot_id := "phase3_slot_test"
+	var active_before_create := writer.get_active_slot_id()
 	if not writer.create_save_slot(slot_id, {"display_name": "Phase 3 Test", "world_seed": 998877}):
 		failures += _fail("save slot creation")
+	if writer.get_active_slot_id() != active_before_create:
+		failures += _fail("creating a save slot changed the active slot")
+	if not writer.activate_save_slot(slot_id):
+		failures += _fail("save slot activation")
+	if not writer.create_save_slot("phase3_slot_second", {"display_name": "Second Slot"}):
+		failures += _fail("second save slot creation")
+	if writer.get_active_slot_id() != slot_id:
+		failures += _fail("creating another slot did not preserve active selection")
 	if writer.create_save_slot("../invalid", {}):
 		failures += _fail("save slot accepted path traversal")
 	var slots := writer.list_save_slots()
