@@ -39,7 +39,6 @@ var performance_label: Label
 var quality_shadow_enabled := true
 var world_streamer: EarthforgeWorldStreamer
 var world_save_timer := 0.0
-const WORLD_ID := "survival_01"
 var edit_system: EarthforgeWorldEditSystem
 var inventory_label: Label
 var spawn_ready := false
@@ -50,6 +49,7 @@ func _ready() -> void:
 	_setup_input()
 	_build_environment()
 	_build_streaming_world()
+	world_streamer._delta_store.world_id = world_streamer._delta_store.get_active_slot_id()
 	_ensure_world_metadata()
 	_build_player()
 	_build_edit_system()
@@ -534,6 +534,21 @@ func _build_hud() -> void:
 			refresh.disabled = message.begins_with("Checking") or message.begins_with("Downloading") or message.begins_with("Loading")
 	)
 	layer.add_child(refresh)
+	var save_button := Button.new()
+	save_button.text = "SAVE"
+	save_button.tooltip_text = "Save player, inventory and world progress now."
+	save_button.anchor_left = 1.0
+	save_button.anchor_right = 1.0
+	save_button.offset_left = -174
+	save_button.offset_right = -20
+	save_button.offset_top = 84
+	save_button.offset_bottom = 136
+	save_button.pressed.connect(func():
+		_save_world_state()
+		if is_instance_valid(hint_label):
+			hint_label.text = "World saved • " + _active_world_id()
+	)
+	layer.add_child(save_button)
 	var jump := Button.new()
 	jump.text = "JUMP"
 	jump.anchor_left = 1.0
@@ -727,11 +742,14 @@ func _craft_tool() -> void:
 		hint_label.text = "Pickaxe needs 3 wood and 2 stone."
 
 
+func _active_world_id() -> String:
+	return world_streamer._delta_store.world_id if is_instance_valid(world_streamer) and is_instance_valid(world_streamer._delta_store) else "survival_01"
+
 func _ensure_world_metadata() -> void:
 	if not is_instance_valid(world_streamer):
 		return
 	var store := world_streamer._delta_store
-	var metadata := store.load_world_metadata(WORLD_ID)
+	var metadata := store.load_world_metadata(_active_world_id())
 	if metadata.is_empty():
 		store.create_save_slot(WORLD_ID, {
 			"display_name": "EARTHFORGE Survival",

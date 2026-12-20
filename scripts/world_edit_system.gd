@@ -5,16 +5,18 @@ class_name EarthforgeWorldEditSystem
 var streamer: EarthforgeWorldStreamer
 var inventory: Dictionary = {"wood": 0, "stone": 0, "ore": 0, "herb": 0}
 var tool_durability := 0
-const WORLD_ID := "survival_01"
 var _structures: Dictionary = {}
 var _resource_nodes: Dictionary = {}
 var _harvested: Dictionary = {}
 var _seed := 481516
 
+func _slot_id() -> String:
+	return streamer._delta_store.world_id if is_instance_valid(streamer) and is_instance_valid(streamer._delta_store) else "survival_01"
+
 func configure(world_streamer: EarthforgeWorldStreamer, world_seed: int = 481516) -> void:
 	streamer = world_streamer
 	_seed = world_seed
-	var state := streamer._delta_store.load_world_state(WORLD_ID)
+	var state := streamer._delta_store.load_world_state(_slot_id())
 	var saved_inventory = state.get("inventory", {})
 	if saved_inventory is Dictionary:
 		for item in inventory.keys():
@@ -136,7 +138,7 @@ func _save_player_state() -> void:
 		var state := streamer._delta_store.load_world_state(WORLD_ID)
 		state["inventory"] = inventory.duplicate(true)
 		state["tool_durability"] = tool_durability
-		streamer._delta_store.save_world_state(WORLD_ID, state)
+		streamer._delta_store.save_world_state(_slot_id(), state)
 
 func _on_region_entered(key: Vector2i) -> void:
 	if not is_instance_valid(streamer) or not streamer._regions.has(key):

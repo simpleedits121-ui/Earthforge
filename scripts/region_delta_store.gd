@@ -9,6 +9,37 @@ const SLOT_INDEX := "user://earthforge/slots.json"
 var world_id := "survival_01"
 var _dirty: Dictionary = {}
 
+func get_active_slot_id() -> String:
+	var slots := _load_slot_index()
+	var active := String(slots.get("active_slot", "survival_01"))
+	return active if _valid_slot_id(active) else "survival_01"
+
+func activate_save_slot(slot_id: String) -> bool:
+	if not _valid_slot_id(slot_id):
+		return false
+	var slots := _load_slot_index()
+	if not slots.has(slot_id):
+		return false
+	if not save_all_dirty() and not _dirty.is_empty():
+		return false
+	slots["active_slot"] = slot_id
+	return _write_json_atomic(SLOT_INDEX, {"version": METADATA_VERSION, "slots": slots})
+
+func rename_save_slot(slot_id: String, display_name: String) -> bool:
+	if not _valid_slot_id(slot_id) or display_name.strip_edges().is_empty():
+		return false
+	var slots := _load_slot_index()
+	if not slots.has(slot_id):
+		return false
+	var entry: Dictionary = slots[slot_id]
+	entry["display_name"] = display_name.strip_edges().left(48)
+	slots[slot_id] = entry
+	if not _write_json_atomic(SLOT_INDEX, {"version": METADATA_VERSION, "slots": slots}):
+		return false
+	var metadata := load_world_metadata(slot_id)
+	metadata["display_name"] = entry["display_name"]
+	return save_world_metadata(slot_id, metadata)
+
 func mark_dirty(region: Vector2i, category: String, key: String, value: Variant) -> void:
 	if not ["terrain", "structures", "caves", "resources"].has(category):
 		push_warning("EARTHFORGE: ignored unknown delta category '%s'" % category)
