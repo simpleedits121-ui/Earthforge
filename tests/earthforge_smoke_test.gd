@@ -137,8 +137,10 @@ func _run() -> void:
 		failures += _fail("region save lost harvested resource state")
 	if not writer.save_world_state(test_world_id, {"inventory": {"wood": 7, "stone": 3}, "tool_durability": 42}):
 		failures += _fail("player state save")
+	if not writer.save_world_state(test_world_id, {"inventory": {"wood": 9, "stone": 3}, "tool_durability": 39}):
+		failures += _fail("player state atomic replacement")
 	var player_state := reader.load_world_state(test_world_id)
-	if player_state.get("inventory", {}).get("wood", 0) != 7 or player_state.get("tool_durability", 0) != 42:
+	if player_state.get("inventory", {}).get("wood", 0) != 9 or player_state.get("tool_durability", 0) != 39:
 		failures += _fail("player inventory/tool state round trip")
 	var save_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/region_%d_%d.delta.json" % [test_world_id, region_key.x, region_key.y])
 	if FileAccess.file_exists(save_path):
