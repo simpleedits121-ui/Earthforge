@@ -10,21 +10,34 @@ var world_seed := 481516
 var coord := Vector2i.ZERO
 var lod_level := 0
 var _surface_root: Node3D
+var terrain_edits: Dictionary = {}
 
 static func _hash_noise_seed(x: float, z: float, seed_value: int, salt: float) -> float:
 	var v := sin((x + float(seed_value % 997)) * 0.071 + salt) * cos((z - float(seed_value % 613)) * 0.063 - salt * 0.7)
 	var r := sin((x + z) * 0.019 + salt * 2.1)
 	return v * 0.68 + r * 0.32
 
-static func _height_seed(x: float, z: float, seed_value: int) -> float:
+static func _height_seed(x: float, z: float, seed_value: int, edits: Dictionary = {}) -> float:
 	var broad := sin(x * 0.021 + float(seed_value % 31)) * 4.2 + cos(z * 0.026) * 3.6
 	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
 	var detail := _hash_noise_seed(x, z, seed_value, 1.7) * 1.05
 	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
-	return broad + ridge + detail - valley
+	var height := broad + ridge + detail - valley
+	# Sparse radial excavation deltas lower the surface without regenerating base terrain.
+	for value in edits.values():
+		if not value is Dictionary:
+			continue
+		var center: Vector2 = value.get("center", Vector2.ZERO)
+		var radius := maxf(0.1, float(value.get("radius", 1.0)))
+		var depth := maxf(0.0, float(value.get("depth", 0.0)))
+		var distance := Vector2(x, z).distance_to(center)
+		if distance < radius:
+			var falloff := 1.0 - smoothstep(0.0, radius, distance)
+			height -= depth * falloff
+	return height
 
 # Worker-thread safe: only deterministic numeric/packed-array work. No Nodes or RenderingServer calls.
-static func generate_surface_data(size: float, seed_value: int, region_coord: Vector2i, grid: int = GRID) -> Dictionary:
+static func generate_surface_data(size: float, seed_value: int, region_coord: Vector2i, grid: int = GRID, edits: Dictionary = {}) -> Dictionary:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -36,9 +49,9 @@ static func generate_surface_data(size: float, seed_value: int, region_coord: Ve
 		for x in range(grid + 1):
 			var wx := float(region_coord.x) * size + float(x) * step
 			var wz := float(region_coord.y) * size + float(z) * step
-			var h := _height_seed(wx, wz, seed_value)
-			var hx := _height_seed(wx + 0.2, wz, seed_value)
-			var hz := _height_seed(wx, wz + 0.2, seed_value)
+			var h := _height_seed(wx, wz, seed_value, edits)
+			var hx := _height_seed(wx + 0.2, wz, seed_value, edits)
+			var hz := _height_seed(wx, wz + 0.2, seed_value, edits)
 			vertices.append(Vector3(float(x) * step, h, float(z) * step))
 			normals.append(Vector3(-(hx - h) / 0.2, 1.0, -(hz - h) / 0.2).normalized())
 			var color := Color(0.19, 0.30, 0.16)
@@ -66,11 +79,12 @@ func build(size: float, seed_value: int, region_coord: Vector2i) -> void:
 	_build_water()
 	_build_props()
 
-func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2i, data: Dictionary, lod_level: int = 0) -> void:
+func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2i, data: Dictionary, lod_level: int = 0, edits: Dictionary = {}) -> void:
 	region_size = size
 	world_seed = seed_value
 	coord = region_coord
 	self.lod_level = clampi(lod_level, 0, 3)
+	terrain_edits = edits.duplicate(true)
 	position = Vector3(coord.x * region_size, 0.0, coord.y * region_size)
 	if is_instance_valid(_surface_root):
 		_surface_root.queue_free()
@@ -126,11 +140,12 @@ func build_from_surface_data(size: float, seed_value: int, region_coord: Vector2
 		skirt_node.material_override = material
 		_surface_root.add_child(skirt_node)
 
-func rebuild_surface_from_data(data: Dictionary, new_lod_level: int) -> void:
+
+func rebuild_surface_from_data(data: Dictionary, new_lod_level: int, edits: Dictionary = {}) -> void:
 	# Replace only terrain surface/collision/skirt nodes; preserve cave, water and props.
 	if data.is_empty():
 		return
-	build_from_surface_data(region_size, world_seed, coord, data, new_lod_level)
+	build_from_surface_data(region_size, world_seed, coord, data, new_lod_level, edits)
 
 func build_extras() -> void:
 	_build_water()
@@ -140,7 +155,7 @@ func _hash_noise(x: float, z: float, salt: float) -> float:
 	return _hash_noise_seed(x, z, world_seed, salt)
 
 func height_at(x: float, z: float) -> float:
-	return _height_seed(x, z, world_seed)
+	return _height_seed(x, z, world_seed, terrain_edits)
 
 func _build_water() -> void:
 	# Build only rows intersecting this tile. Never assume the river spans the

@@ -8,7 +8,7 @@
 - Queued water/prop assembly and cave extraction callbacks.
 - Signed underground density field with deterministic tunnel corridor and editable spherical carve operations.
 - Marching-tetrahedra cave surface extraction with collision generation.
-- Prototype DIG interaction calls the loaded region's cave carve API and rebuilds its cave mesh.
+- Prototype surface excavation now records sparse radial height deltas, asynchronously regenerates the affected terrain surface data, rebuilds its collision on the main thread and persists the terrain category. Underground cave carving remains available as a separate API.
 - Versioned region delta storage loads/saves cave-cell edits during region lifecycle. Dirty writes hydrate the existing payload and preserve unrelated terrain/structure/cave categories; incompatible versions and coordinate mismatches are rejected.
 - LOW/BALANCED/HIGH quality profiles adjust shadows, active region radius and assembly budget.
 - Smoke-test script covers terrain data sizes, shared-edge height agreement, LOD selection, cave carving and cave mesh creation.
@@ -17,7 +17,7 @@
 1. Replace skirts with neighbour-aware LOD transition stitching and LOD morphing.
 2. Add independent lower-resolution collision and surface deformation/rebuild.
 3. Split cave extraction into worker-generated geometry data plus budgeted main-thread mesh/collision creation.
-4. Add mining tools, surface excavation, structure placement and full terrain/structure persistence.
+4. Add volumetric surface-to-cave excavation, mining tools, structure placement and full terrain/structure persistence.
 5. Expand robust save/load tests and schema migration; a regression now covers preserving cave data when a later structure-category write is saved.
 6. Thermal-aware quality adaptation, region pooling and measured device profiling.
 7. Run the headless smoke test and Godot Android Editor import/runtime validation.

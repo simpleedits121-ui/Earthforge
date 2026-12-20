@@ -21,6 +21,7 @@ var _pending_rebuild: Array[Vector2i] = []
 var _assembly_budget: EarthforgeAssemblyBudget
 var _delta_store: EarthforgeRegionDeltaStore
 var _density_fields: Dictionary = {}
+var _terrain_edits: Dictionary = {}
 var _cave_chunks: Dictionary = {}
 var _worker_running := false
 
@@ -85,7 +86,7 @@ func _poll_worker() -> void:
 	if rebuilding:
 		if _regions.has(_worker_key) and is_instance_valid(_regions[_worker_key]):
 			var existing: EarthforgeTerrainRegion = _regions[_worker_key]
-			existing.rebuild_surface_from_data(data, _worker_lod)
+			existing.rebuild_surface_from_data(data, _worker_lod, _terrain_edits.get(_worker_key, {}))
 			_queue_lod_correction(_worker_key)
 		_worker_rebuild = false
 		return
@@ -93,12 +94,14 @@ func _poll_worker() -> void:
 		return
 	var region := EarthforgeTerrainRegion.new()
 	region.name = "Region_%d_%d" % [_worker_key.x, _worker_key.y]
-	region.build_from_surface_data(region_size, _seed, _worker_key, data, _worker_lod)
+	var saved_delta := _delta_store.get_delta(_worker_key)
+	var terrain_edits: Dictionary = saved_delta.get("terrain", {}).get("surface", {})
+	region.build_from_surface_data(region_size, _seed, _worker_key, data, _worker_lod, terrain_edits)
+	_terrain_edits[_worker_key] = terrain_edits.duplicate(true)
 	add_child(region)
 	_regions[_worker_key] = region
 	var density := EarthforgeDensityField.new()
 	density.configure(_seed, Vector3(float(_worker_key.x) * region_size, -48.0, float(_worker_key.y) * region_size), Vector3i(32, 24, 32))
-	var saved_delta := _delta_store.get_delta(_worker_key)
 	density.import_deltas(saved_delta.get("caves", {}).get("cells", {}))
 	_density_fields[_worker_key] = density
 	var cave := EarthforgeCaveChunk.new()
@@ -167,7 +170,11 @@ func _start_next_job() -> void:
 		_worker_rebuild = is_rebuild
 		var grid := EarthforgeTerrainLOD.grid_for_level(_worker_lod)
 		_worker = Thread.new()
-		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid)
+		var edits: Dictionary = _terrain_edits.get(key, {})
+		if is_rebuild and _delta_store != null:
+			edits = _delta_store.get_delta(key).get("terrain", {}).get("surface", {})
+			_terrain_edits[key] = edits
+		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
 		var error := _worker.start(task)
 		if error == OK:
 			_worker_running = true
@@ -211,6 +218,10 @@ func _refresh(center: Vector2i) -> void:
 	for key in _regions.keys():
 		if absi(key.x - center.x) > keep_radius or absi(key.y - center.y) > keep_radius:
 			var node: Node = _regions[key]
+			if _terrain_edits.has(key):
+				_delta_store.mark_dirty(key, "terrain", "surface", _terrain_edits[key])
+				_delta_store.save_region(key)
+				_terrain_edits.erase(key)
 			if _density_fields.has(key):
 				_delta_store.mark_dirty(key, "caves", "cells", _density_fields[key].export_deltas())
 				_delta_store.save_region(key)
@@ -242,6 +253,48 @@ func carve_cave(world_position: Vector3, radius: float = 2.0) -> int:
 		_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
 		_delta_store.save_region(key)
 	return changed
+
+func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float = 1.5) -> int:
+	var key := world_to_region(world_position)
+	if not _regions.has(key) or not is_instance_valid(_regions[key]):
+		return 0
+	var local_center := Vector2(world_position.x - float(key.x) * region_size, world_position.z - float(key.y) * region_size)
+	var safe_radius := clampf(radius, 0.5, 8.0)
+	var safe_depth := clampf(depth, 0.1, 5.0)
+	var edits: Dictionary = _terrain_edits.get(key, {}).duplicate(true)
+	var edit_id := "dig_%d" % Time.get_ticks_usec()
+	edits[edit_id] = {"center": local_center, "radius": safe_radius, "depth": safe_depth}
+	_terrain_edits[key] = edits
+	_delta_store.mark_dirty(key, "terrain", "surface", edits)
+	_delta_store.save_region(key)
+	var region: EarthforgeTerrainRegion = _regions[key]
+	var viewer := get_viewport().get_camera_3d()
+	var distance := 0.0
+	if viewer != null:
+		var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
+		distance = viewer.global_position.distance_to(point)
+	var lod := region.lod_level
+	var grid := EarthforgeTerrainLOD.grid_for_level(lod)
+	var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
+	# Surface mesh/collision creation remains on the main thread; generation is pure worker data.
+	if _worker_running:
+		# Keep edit data authoritative; the normal refresh/rebuild queue will pick it up.
+		_queue_lod_correction(key)
+	else:
+		_pending_rebuild.erase(key)
+		_worker_key = key
+		_worker_lod = lod
+		_worker_rebuild = true
+		_worker = Thread.new()
+		var err := _worker.start(task)
+		if err == OK:
+			_worker_running = true
+		else:
+			_worker = null
+			_worker_rebuild = false
+			var data := EarthforgeTerrainRegion.generate_surface_data(region_size, _seed, key, grid, edits)
+			region.rebuild_surface_from_data(data, lod, edits)
+	return 1
 
 func active_region_count() -> int:
 	return _regions.size()
