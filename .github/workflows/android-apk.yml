@@ -1,7 +1,9 @@
-name: Build EARTHFORGE Android APK
+name: EARTHFORGE Android build and validation
 
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -9,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  android-apk:
+  validate-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,7 +29,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Godot 4.8 and Android export templates
+      - name: Install Godot 4.8 and export templates
         shell: bash
         run: |
           set -euo pipefail
@@ -40,19 +42,32 @@ jobs:
           cp -a templates/templates/. "$HOME/.local/share/godot/export_templates/4.8.stable/"
           godot --version
 
-      - name: Import project resources
-        run: godot --headless --editor --path . --quit
+      - name: Import project and fail on script errors
+        shell: bash
+        run: |
+          set -o pipefail
+          godot --headless --editor --path . --quit 2>&1 | tee godot-import.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Compile Error|ERROR:' godot-import.log; then
+            echo "Godot import reported script or project errors."
+            exit 1
+          fi
 
-      - name: Export installable Android APK
+      - name: Run EARTHFORGE smoke tests
+        run: godot --headless --path . --script res://tests/earthforge_smoke_test.gd
+
+      - name: Export installable Android ARM64 APK
         env:
           ANDROID_HOME: ${{ env.ANDROID_HOME }}
           ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         run: |
+          set -euo pipefail
           mkdir -p build
           godot --headless --path . --export-debug "Android" build/earthforge-debug.apk
           test -s build/earthforge-debug.apk
+          file build/earthforge-debug.apk
 
       - name: Upload APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: EARTHFORGE-Android-debug-APK

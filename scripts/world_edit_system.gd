@@ -144,7 +144,7 @@ func _on_region_entered(key: Vector2i) -> void:
 	for i in range(4):
 		var local_x := rng.randf_range(7.0, streamer.region_size - 7.0)
 		var local_z := rng.randf_range(7.0, streamer.region_size - 7.0)
-		var resource_type := ["wood", "stone", "ore"][rng.randi_range(0, 2)]
+		var resource_type: String = str(["wood", "stone", "ore"][rng.randi_range(0, 2)])
 		var node_id := "%d_%d_resource_%d" % [key.x, key.y, i]
 		if _harvested[id].has(node_id):
 			continue
