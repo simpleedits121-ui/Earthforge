@@ -94,7 +94,7 @@ func _physics_process(delta: float) -> void:
 	forward.y = 0
 	right.y = 0
 	var direction := (right.normalized() * input_dir.x + forward.normalized() * -input_dir.y).normalized()
-	var wants_sprint := sprint_toggle and input_dir.length() > 0.15 and stamina > 1.0
+	var wants_sprint := (sprint_toggle or Input.is_action_pressed("sprint")) and input_dir.length() > 0.15 and stamina > 1.0
 	var movement_speed := SPRINT_SPEED if wants_sprint else MOVE_SPEED
 	if wants_sprint:
 		stamina = maxf(0.0, stamina - STAMINA_DRAIN * delta)
