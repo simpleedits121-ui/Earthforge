@@ -23,10 +23,21 @@ static func constrain_to_neighbours(desired_level: int, neighbour_levels: Array)
 	var desired := clampi(desired_level, 0, LOD_GRID.size() - 1)
 	if neighbour_levels.is_empty():
 		return desired
-	# Find the candidate with the smallest worst-case difference. If the
-	# neighbours themselves conflict (e.g. levels 0 and 3), no level can be
-	# within one step of all of them; choose the least-bad level, then prefer
-	# the candidate closest to the distance target.
+	# When neighbours are mutually compatible, clamp the target to the
+	# intersection of their one-level safety bands. This preserves the closest
+	# possible desired LOD instead of over-refining all the way to one neighbour.
+	var minimum_neighbour := LOD_GRID.size() - 1
+	var maximum_neighbour := 0
+	for value in neighbour_levels:
+		var level := clampi(int(value), 0, LOD_GRID.size() - 1)
+		minimum_neighbour = mini(minimum_neighbour, level)
+		maximum_neighbour = maxi(maximum_neighbour, level)
+	var lower_bound := maxi(0, maximum_neighbour - 1)
+	var upper_bound := mini(LOD_GRID.size() - 1, minimum_neighbour + 1)
+	if lower_bound <= upper_bound:
+		return clampi(desired, lower_bound, upper_bound)
+	# Conflicting neighbours cannot all be within one level. Choose the
+	# minimax compromise, then prefer the candidate nearest the target.
 	var best_level := desired
 	var best_worst_gap := 2147483647
 	var best_target_gap := 2147483647

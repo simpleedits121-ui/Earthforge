@@ -38,7 +38,13 @@ func _load_disk_delta(region: Vector2i) -> Dictionary:
 	if version < 1 or version > VERSION:
 		push_warning("EARTHFORGE: ignored incompatible region delta at %s" % path)
 		return _empty_delta()
-	if parsed.get("region", parsed.get("coord", [])) != [region.x, region.y]:
+	var stored_region: Variant = parsed.get("region", parsed.get("coord", []))
+	if not stored_region is Array or stored_region.size() != 2:
+		push_warning("EARTHFORGE: ignored region delta with invalid coordinates")
+		return _empty_delta()
+	# JSON may decode numeric coordinate values using different numeric Variant
+	# representations. Normalize before comparing to avoid discarding valid saves.
+	if int(stored_region[0]) != region.x or int(stored_region[1]) != region.y:
 		push_warning("EARTHFORGE: ignored region delta with mismatched coordinates")
 		return _empty_delta()
 	var payload = parsed.get("delta", parsed.get("changes", {}))
