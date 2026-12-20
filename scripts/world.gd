@@ -557,9 +557,9 @@ func _build_hud() -> void:
 	save_button.offset_top = 84
 	save_button.offset_bottom = 136
 	save_button.pressed.connect(func():
-		_save_world_state()
+		var saved := _save_world_state()
 		if is_instance_valid(hint_label):
-			hint_label.text = "World saved • " + _active_world_id()
+			hint_label.text = ("World saved • " if saved else "Save failed • ") + _active_world_id()
 	)
 	layer.add_child(save_button)
 	var jump := Button.new()
@@ -774,15 +774,29 @@ func _ensure_world_metadata() -> void:
 	else:
 		world_streamer.configure(int(metadata.get("world_seed", 481516)))
 
-func _save_world_state() -> void:
+func _save_world_state() -> bool:
 	if not spawn_ready or not is_instance_valid(world_streamer) or not is_instance_valid(player):
-		return
+		return false
 	var store := world_streamer._delta_store
-	var state := store.load_world_state(_active_world_id())
-	var metadata := store.load_world_metadata(_active_world_id())
+	# Flush region edits before the player snapshot so a reported save means both
+	# the world changes and the player's inventory/position are durable.
+	store.save_all_dirty()
+	if not store._dirty.is_empty():
+		push_warning("EARTHFORGE: save paused because one or more region writes failed")
+		return false
+	var slot_id := _active_world_id()
+	var state := store.load_world_state(slot_id)
+	var metadata := store.load_world_metadata(slot_id)
 	var world_seed := int(metadata.get("world_seed", state.get("world_seed", 481516)))
 	state["world_seed"] = world_seed
-	store.save_world_metadata(_active_world_id(), {"display_name": String(metadata.get("display_name", "EARTHFORGE Survival")), "world_seed": world_seed, "world_type": "survival"})
+	var updated_metadata := {
+		"display_name": String(metadata.get("display_name", "EARTHFORGE Survival")),
+		"world_seed": world_seed,
+		"world_type": "survival"
+	}
+	if not store.save_world_metadata(slot_id, updated_metadata):
+		push_warning("EARTHFORGE: world metadata could not be saved")
+		return false
 	state["clock"] = clock
 	state["world_day"] = world_day
 	if is_instance_valid(climate_system):
@@ -794,7 +808,10 @@ func _save_world_state() -> void:
 	state["player_position"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	state["player_rotation_y"] = player.rotation.y
 	state["camera_rotation_x"] = camera.rotation.x
-	store.save_world_state(_active_world_id(), state)
+	if not store.save_world_state(slot_id, state):
+		push_warning("EARTHFORGE: player/world snapshot could not be saved")
+		return false
+	return true
 
 func _load_world_state() -> void:
 	if not is_instance_valid(world_streamer) or not is_instance_valid(player):
