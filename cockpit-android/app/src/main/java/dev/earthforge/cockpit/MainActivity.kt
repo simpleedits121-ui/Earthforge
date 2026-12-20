@@ -23,6 +23,10 @@ class MainActivity : Activity() {
     private lateinit var memory: TextView
     private lateinit var project: TextView
     private lateinit var events: TextView
+    private lateinit var session: TextView
+    private lateinit var errorCount: TextView
+    private var receivedEvents = 0
+    private var reportedErrors = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,6 +93,15 @@ class MainActivity : Activity() {
         try {
             val item = JSONObject(raw)
             val event = item.optString("event", "event")
+            receivedEvents++
+            if (event == "reported_error") reportedErrors++
+            val sessionId = item.optString("session_id", "")
+            when (event) {
+                "test_session_started" -> session.text = "Session: RUNNING · " + sessionId.take(12)
+                "test_session_stopped" -> session.text = "Session: stopped"
+                "monitor_started" -> session.text = "Session: bridge connected"
+            }
+            errorCount.text = "Reported errors: $reportedErrors · Events: $receivedEvents"
             project.text = "Project: ${item.optString("project_name", "Unknown")}"
             if (event == "telemetry") {
                 val rate = item.optInt("fps", -1)
