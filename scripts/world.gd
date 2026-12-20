@@ -751,7 +751,7 @@ func _ensure_world_metadata() -> void:
 	var store := world_streamer._delta_store
 	var metadata := store.load_world_metadata(_active_world_id())
 	if metadata.is_empty():
-		store.create_save_slot(WORLD_ID, {
+		store.create_save_slot(_active_world_id(), {
 			"display_name": "EARTHFORGE Survival",
 			"world_seed": 481516,
 			"world_type": "survival"
@@ -763,11 +763,11 @@ func _save_world_state() -> void:
 	if not spawn_ready or not is_instance_valid(world_streamer) or not is_instance_valid(player):
 		return
 	var store := world_streamer._delta_store
-	var state := store.load_world_state(WORLD_ID)
-	var metadata := store.load_world_metadata(WORLD_ID)
+	var state := store.load_world_state(_active_world_id())
+	var metadata := store.load_world_metadata(_active_world_id())
 	var world_seed := int(metadata.get("world_seed", state.get("world_seed", 481516)))
 	state["world_seed"] = world_seed
-	store.save_world_metadata(WORLD_ID, {"display_name": String(metadata.get("display_name", "EARTHFORGE Survival")), "world_seed": world_seed, "world_type": "survival"})
+	store.save_world_metadata(_active_world_id(), {"display_name": String(metadata.get("display_name", "EARTHFORGE Survival")), "world_seed": world_seed, "world_type": "survival"})
 	state["clock"] = clock
 	state["hunger"] = hunger
 	state["thirst"] = thirst
@@ -776,12 +776,12 @@ func _save_world_state() -> void:
 	state["player_position"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	state["player_rotation_y"] = player.rotation.y
 	state["camera_rotation_x"] = camera.rotation.x
-	store.save_world_state(WORLD_ID, state)
+	store.save_world_state(_active_world_id(), state)
 
 func _load_world_state() -> void:
 	if not is_instance_valid(world_streamer) or not is_instance_valid(player):
 		return
-	var state := world_streamer._delta_store.load_world_state(WORLD_ID)
+	var state := world_streamer._delta_store.load_world_state(_active_world_id())
 	if state.is_empty():
 		return
 	var saved_seed := int(state.get("world_seed", 481516))
