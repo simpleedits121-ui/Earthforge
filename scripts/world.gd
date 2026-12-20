@@ -9,6 +9,7 @@ const JUMP_VELOCITY := 5.0
 const SPRINT_SPEED := 9.0
 const STAMINA_DRAIN := 22.0
 const STAMINA_RECOVERY := 14.0
+const WORLD_SNAPSHOT_EXPORTER = preload("res://scripts/world_snapshot_exporter.gd")
 
 var player: CharacterBody3D
 var camera: Camera3D
@@ -467,7 +468,7 @@ func _build_hud() -> void:
 func _export_blender_snapshot() -> void:
 	if not is_instance_valid(hint_label):
 		return
-	var output_path := EarthforgeWorldSnapshotExporter.export_loaded_world(self)
+	var output_path := WORLD_SNAPSHOT_EXPORTER.export_loaded_world(self)
 	if output_path.is_empty():
 		hint_label.text = "3D export failed. Check the Output panel for details."
 	else:
