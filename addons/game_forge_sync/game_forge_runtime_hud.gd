@@ -51,7 +51,7 @@ func _build_hud() -> void:
 	add_child(panel)
 
 func _log_event(data: Dictionary) -> void:
-	var dir_error := DirAccess.make_dir_recursive_absolute("user://game_forge")
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://game_forge"))
 	if dir_error != OK and dir_error != ERR_ALREADY_EXISTS:
 		return
 	var file := FileAccess.open(LOG_PATH, FileAccess.READ_WRITE)
