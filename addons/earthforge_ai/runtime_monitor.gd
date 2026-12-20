@@ -5,6 +5,7 @@ const UDP_PORT := 43127
 const LOG_PATH := "user://earthforge_ai/diagnostics.jsonl"
 const SCREENSHOT_PATH := "user://earthforge_ai/latest_viewport.png"
 var _server := UDPServer.new()
+var _cockpit_peer := PacketPeerUDP.new()
 var _peer: PacketPeerUDP
 var _log: FileAccess
 var _sample_elapsed := 0.0
@@ -23,6 +24,7 @@ func _ready() -> void:
 	if _log != null:
 		_log.seek_end()
 	_listen_error = _server.listen(UDP_PORT, "127.0.0.1")
+	_cockpit_peer.set_dest_address("127.0.0.1", 43128)
 	_project_name = str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))
 	_project_id = str(hash(ProjectSettings.globalize_path("res://")))
 	_write_event("monitor_started", {
@@ -103,8 +105,10 @@ func _write_event(event_name: String, values: Dictionary = {}) -> void:
 	record["project_name"] = _project_name
 	if not _session_id.is_empty():
 		record["session_id"] = _session_id
-	_log.store_line(JSON.stringify(record))
+	var encoded := JSON.stringify(record)
+	_log.store_line(encoded)
 	_log.flush()
+	_cockpit_peer.put_packet(encoded.to_utf8_buffer())
 
 func _exit_tree() -> void:
 	_server.stop()
