@@ -76,6 +76,7 @@ func _handle_command(command: String) -> void:
 				var duration := Time.get_unix_time_from_system() - _test_session_started_at
 				_test_session_active = false
 				_write_event("test_session_stopped", {"duration_seconds": duration})
+				_session_id = ""
 		"reload_scene":
 			_write_event("command", {"name": "reload_scene", "accepted": true})
 			get_tree().call_deferred("reload_current_scene")
