@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate-and-build:
@@ -74,3 +74,23 @@ jobs:
           path: build/earthforge-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Export hot-loadable game content pack
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          godot --headless --path . --export-pack "Android" build/earthforge-content.pck
+          test -s build/earthforge-content.pck
+          sha256sum build/earthforge-content.pck
+
+      - name: Publish latest live content pack
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mobile-content-latest
+          name: EARTHFORGE Live Content
+          target_commitish: main
+          files: build/earthforge-content.pck
+          overwrite_files: true
+          make_latest: true
+          prerelease: false

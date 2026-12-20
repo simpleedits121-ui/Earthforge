@@ -40,6 +40,7 @@ const WORLD_ID := "survival_01"
 var edit_system: EarthforgeWorldEditSystem
 var inventory_label: Label
 var spawn_ready := false
+var live_update_manager: EarthforgeLiveUpdateManager
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -431,6 +432,32 @@ func _build_hud() -> void:
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.add_theme_font_size_override("font_size", 17)
 	layer.add_child(hint_label)
+	live_update_manager = EarthforgeLiveUpdateManager.new()
+	add_child(live_update_manager)
+	live_update_manager.status_changed.connect(func(message: String):
+		if is_instance_valid(hint_label):
+			hint_label.text = message
+	)
+	var refresh := Button.new()
+	refresh.text = "REFRESH"
+	refresh.tooltip_text = "Fetch and load the latest game content from GitHub without reinstalling the APK."
+	refresh.anchor_left = 1.0
+	refresh.anchor_right = 1.0
+	refresh.anchor_top = 0.0
+	refresh.anchor_bottom = 0.0
+	refresh.offset_left = -174
+	refresh.offset_right = -20
+	refresh.offset_top = 20
+	refresh.offset_bottom = 76
+	refresh.pressed.connect(func():
+		refresh.disabled = true
+		live_update_manager.refresh()
+	)
+	live_update_manager.status_changed.connect(func(message: String):
+		if is_instance_valid(refresh):
+			refresh.disabled = message.begins_with("Checking") or message.begins_with("Downloading") or message.begins_with("Loading")
+	)
+	layer.add_child(refresh)
 	var jump := Button.new()
 	jump.text = "JUMP"
 	jump.anchor_left = 1.0
