@@ -14,7 +14,10 @@ var status_label: Label
 var sync_button: Button
 var request_node: HTTPRequest
 var pending: Array[Dictionary] = []
+var remote_shas: Dictionary = {}
+var local_state: Dictionary = {}
 var changed_count := 0
+var skipped_count := 0
 var failed_count := 0
 var tree_sha := ""
 
@@ -33,12 +36,13 @@ func _ready() -> void:
 	add_child(sync_button)
 	status_label = Label.new()
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.text = "Connects this project folder to a public GitHub branch. No ZIP or re-import."
+	status_label.text = "Incremental sync · only changed files are downloaded."
 	add_child(status_label)
 	request_node = HTTPRequest.new()
 	request_node.timeout = 30.0
 	request_node.request_completed.connect(_on_request_completed)
 	add_child(request_node)
+	_load_state()
 
 func _field(caption: String, value: String) -> LineEdit:
 	var label := Label.new()
@@ -61,6 +65,7 @@ func _start_sync() -> void:
 		status_label.text = "Enter a valid owner, repository and branch."
 		return
 	pending.clear()
+	remote_shas.clear()
 	changed_count = 0
 	failed_count = 0
 	status_label.text = "Checking GitHub branch…"
@@ -85,17 +90,25 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 			if entry.get("type", "") != "blob":
 				continue
 			var path := str(entry.get("path", ""))
-			if _safe_repo_path(path):
-				pending.append({"path": path, "sha": str(entry.get("sha", ""))})
-		status_label.text = "Downloading %d project files…" % pending.size()
+			if not _safe_repo_path(path):
+				continue
+			var blob_sha := str(entry.get("sha", ""))
+			remote_shas[path] = blob_sha
+			if str(local_state.get(path, "")) != blob_sha:
+				pending.append({"path": path, "sha": blob_sha})
+		if pending.is_empty():
+			tree_sha = ""
+			status_label.text = "Already up to date. No files downloaded."
+			sync_button.disabled = false
+			return
+		status_label.text = "Downloading %d changed files…" % pending.size()
 		_download_next()
 		return
 	var active: Dictionary = pending.pop_front()
 	var path := str(active.path)
 	var destination := "res://" + path
 	var absolute := ProjectSettings.globalize_path(destination)
-	var parent := absolute.get_base_dir()
-	var mkdir_error := DirAccess.make_dir_recursive_absolute(parent)
+	var mkdir_error := DirAccess.make_dir_recursive_absolute(absolute.get_base_dir())
 	if mkdir_error != OK and mkdir_error != ERR_ALREADY_EXISTS:
 		failed_count += 1
 	else:
@@ -108,6 +121,7 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 			file.close()
 			if write_error == OK:
 				changed_count += 1
+				local_state[path] = str(active.sha)
 			else:
 				failed_count += 1
 	_download_next()
@@ -115,13 +129,18 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 func _download_next() -> void:
 	if pending.is_empty():
 		tree_sha = ""
-		var scan := EditorInterface.get_resource_filesystem()
-		scan.scan()
-		status_label.text = "Sync complete: %d files written, %d failed. Godot is scanning this same project." % [changed_count, failed_count]
+		_save_state()
+		EditorInterface.get_resource_filesystem().scan()
+		status_label.text = "Sync complete · %d changed · %d failed. Same project folder rescanned." % [changed_count, failed_count]
 		sync_button.disabled = false
 		return
 	var item: Dictionary = pending[0]
-	var url := "https://raw.githubusercontent.com/%s/%s/%s/%s" % [owner_edit.text.uri_encode(), repo_edit.text.uri_encode(), branch_edit.text.uri_encode(), str(item.path).uri_encode()]
+	var path_parts := PackedStringArray()
+	for part in str(item.path).split("/"):
+		path_parts.append(part.uri_encode())
+	var encoded_path := "/".join(path_parts)
+	var branch_path := branch_edit.text.strip_edges().replace(" ", "%20")
+	var url := "https://raw.githubusercontent.com/%s/%s/%s/%s" % [owner_edit.text.strip_edges(), repo_edit.text.strip_edges(), branch_path, encoded_path]
 	status_label.text = "Syncing %d remaining · %s" % [pending.size(), item.path]
 	var error := request_node.request(url, PackedStringArray(["User-Agent: Game-Forge-Godot-Plugin"]))
 	if error != OK:
@@ -133,3 +152,21 @@ func _safe_repo_path(path: String) -> bool:
 	if path.is_empty() or path.begins_with("/") or path.contains("..") or path.contains("\\") or path.begins_with(".git/") or path.begins_with(".godot/"):
 		return false
 	return path.get_extension().to_lower() in ALLOWED_EXTENSIONS
+
+func _load_state() -> void:
+	if not FileAccess.file_exists(STATE_PATH):
+		return
+	var file := FileAccess.open(STATE_PATH, FileAccess.READ)
+	if file == null:
+		return
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	if parsed is Dictionary:
+		local_state = parsed.get("files", {})
+
+func _save_state() -> void:
+	var file := FileAccess.open(STATE_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify({"files": local_state, "branch": branch_edit.text.strip_edges(), "repo": owner_edit.text.strip_edges() + "/" + repo_edit.text.strip_edges()}))
+	file.close()
