@@ -21,6 +21,7 @@ var _approve_button: Button
 var _reject_button: Button
 var _timer: Timer
 var _proposal: Dictionary = {}
+var _proposal_original_hash := 0
 var _session_active := false
 
 func _ready() -> void:
@@ -205,6 +206,7 @@ func _refresh_logs() -> void:
 
 func _load_proposal() -> void:
 	_proposal.clear()
+	_proposal_original_hash = 0
 	_approve_button.disabled = true
 	_reject_button.disabled = true
 	_original_preview.text = ""
@@ -233,7 +235,9 @@ func _load_proposal() -> void:
 			valid = false
 			_proposal_summary.text += "\nOriginal file could not be read."
 		else:
-			_original_preview.text = _preview_text(original.get_as_text())
+			var original_content := original.get_as_text()
+			_proposal_original_hash = hash(original_content)
+			_original_preview.text = _preview_text(original_content)
 			original.close()
 			_proposed_preview.text = _preview_text(content)
 	_approve_button.disabled = not valid
@@ -257,47 +261,73 @@ func _approve_proposal() -> void:
 	if not _is_safe_target(target) or not content is String or str(content).length() > 1000000 or not FileAccess.file_exists(target):
 		_status.text = "Approval blocked: invalid target or proposal."
 		return
+	var current_file := FileAccess.open(target, FileAccess.READ)
+	if current_file == null:
+		_status.text = "Approval failed: original file could not be read."
+		return
+	var current_content := current_file.get_as_text()
+	current_file.close()
+	if hash(current_content) != _proposal_original_hash:
+		_status.text = "Approval blocked: target changed after preview. Refresh and review the new original."
+		_load_proposal()
+		return
 	var directory_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(HISTORY_DIR))
 	if directory_error != OK:
 		_status.text = "Approval failed: backup directory could not be created."
 		return
 	var stamp := str(Time.get_unix_time_from_system())
 	var backup_path := HISTORY_DIR.path_join(stamp + "_" + target.get_file() + ".bak")
-	var old_file := FileAccess.open(target, FileAccess.READ)
-	if old_file == null:
-		_status.text = "Approval failed: original file could not be read."
-		return
-	var old_content := old_file.get_as_text()
-	old_file.close()
 	var backup := FileAccess.open(backup_path, FileAccess.WRITE)
 	if backup == null:
 		_status.text = "Approval failed: backup could not be created."
 		return
-	backup.store_string(old_content)
+	backup.store_string(current_content)
+	var backup_error := backup.get_error()
 	backup.close()
-	var replacement := FileAccess.open(target, FileAccess.WRITE)
-	if replacement == null:
-		_status.text = "Approval failed: target is not writable."
+	if backup_error != OK:
+		_status.text = "Approval failed: backup write was incomplete."
 		return
-	replacement.store_string(content)
-	replacement.close()
-	_archive_proposal("approved_" + stamp + ".json")
+	var temporary_path := target + ".cockpit.tmp"
+	var temporary := FileAccess.open(temporary_path, FileAccess.WRITE)
+	if temporary == null:
+		_status.text = "Approval failed: temporary replacement could not be created."
+		return
+	temporary.store_string(content)
+	var write_error := temporary.get_error()
+	temporary.close()
+	if write_error != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary_path))
+		_status.text = "Approval failed: replacement write was incomplete."
+		return
+	var rename_error := DirAccess.rename_absolute(ProjectSettings.globalize_path(temporary_path), ProjectSettings.globalize_path(target))
+	if rename_error != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temporary_path))
+		_status.text = "Approval failed: atomic replacement failed (%s). Backup retained at %s" % [error_string(rename_error), backup_path]
+		return
+	var archive_error := _archive_proposal("approved_" + stamp + ".json")
+	if archive_error != OK:
+		_status.text = "File applied and backup saved, but proposal archival failed (%s). Remove the pending proposal manually to prevent reuse." % error_string(archive_error)
+		return
 	_status.text = "Approved and applied. Backup: %s" % backup_path
 	_proposal.clear()
 	_refresh_all()
 
 func _reject_proposal() -> void:
 	var stamp := str(Time.get_unix_time_from_system())
-	_archive_proposal("rejected_" + stamp + ".json")
+	var archive_error := _archive_proposal("rejected_" + stamp + ".json")
+	if archive_error != OK:
+		_status.text = "Rejection failed: proposal could not be archived (%s)." % error_string(archive_error)
+		return
 	_proposal.clear()
 	_status.text = "Proposal rejected. No project files changed."
 	_refresh_all()
 
-func _archive_proposal(filename: String) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(HISTORY_DIR))
+func _archive_proposal(filename: String) -> Error:
+	var directory_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(HISTORY_DIR))
+	if directory_error != OK:
+		return directory_error
 	var destination := HISTORY_DIR.path_join(filename)
-	DirAccess.rename_absolute(ProjectSettings.globalize_path(PROPOSAL_PATH), ProjectSettings.globalize_path(destination))
-
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(PROPOSAL_PATH), ProjectSettings.globalize_path(destination))
 func _copy_report() -> void:
 	_refresh_logs()
 	var project_name := str(ProjectSettings.get_setting("application/config/name", "Unnamed Godot Game"))
