@@ -385,6 +385,9 @@ func _build_player() -> void:
 	body_mesh.mesh = capsule_mesh
 	body_mesh.position.y = 0.86
 	body_mesh.material_override = _mat(Color(0.68, 0.39, 0.20))
+	# First-person camera sits inside the capsule; hide the local body to prevent
+	# the large near-camera polygon/black occlusion seen on device.
+	body_mesh.visible = false
 	player.add_child(body_mesh)
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 1.55, 0)
