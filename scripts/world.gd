@@ -39,6 +39,7 @@ func _ready() -> void:
 	_setup_input()
 	_build_environment()
 	_build_streaming_world()
+	_ensure_world_metadata()
 	_build_player()
 	_build_edit_system()
 	_load_world_state()
@@ -528,12 +529,30 @@ func _craft_tool() -> void:
 	else:
 		hint_label.text = "Pickaxe needs 3 wood and 2 stone."
 
+
+func _ensure_world_metadata() -> void:
+	if not is_instance_valid(world_streamer):
+		return
+	var store := world_streamer._delta_store
+	var metadata := store.load_world_metadata(WORLD_ID)
+	if metadata.is_empty():
+		store.create_save_slot(WORLD_ID, {
+			"display_name": "EARTHFORGE Survival",
+			"world_seed": 481516,
+			"world_type": "survival"
+		})
+	else:
+		world_streamer.configure(int(metadata.get("world_seed", 481516)))
+
 func _save_world_state() -> void:
 	if not is_instance_valid(world_streamer) or not is_instance_valid(player):
 		return
 	var store := world_streamer._delta_store
 	var state := store.load_world_state(WORLD_ID)
-	state["world_seed"] = 481516
+	var metadata := store.load_world_metadata(WORLD_ID)
+	var world_seed := int(metadata.get("world_seed", state.get("world_seed", 481516)))
+	state["world_seed"] = world_seed
+	store.save_world_metadata(WORLD_ID, {"display_name": String(metadata.get("display_name", "EARTHFORGE Survival")), "world_seed": world_seed, "world_type": "survival"})
 	state["clock"] = clock
 	state["hunger"] = hunger
 	state["thirst"] = thirst
@@ -549,6 +568,8 @@ func _load_world_state() -> void:
 	var state := world_streamer._delta_store.load_world_state(WORLD_ID)
 	if state.is_empty():
 		return
+	var saved_seed := int(state.get("world_seed", 481516))
+	world_streamer.configure(saved_seed)
 	clock = fposmod(float(state.get("clock", clock)), 1.0)
 	hunger = clampf(float(state.get("hunger", hunger)), 0.0, 100.0)
 	thirst = clampf(float(state.get("thirst", thirst)), 0.0, 100.0)

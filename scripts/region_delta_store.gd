@@ -227,13 +227,16 @@ func _recover_journal(path: String) -> void:
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
 	file.close()
-	if not parsed is Dictionary or not parsed.get("payload", null) is Dictionary:
+	if not parsed is Dictionary:
+		return
+	var journal_payload = parsed.get("payload", null)
+	if not journal_payload is Dictionary:
 		return
 	var temporary := path + ".tmp"
 	var temp_file := FileAccess.open(temporary, FileAccess.WRITE)
 	if temp_file == null:
 		return
-	temp_file.store_string(JSON.stringify(parsed["payload"]))
+	temp_file.store_string(JSON.stringify(journal_payload))
 	var ok := temp_file.get_error() == OK
 	temp_file.close()
 	if not ok:
