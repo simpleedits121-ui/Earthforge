@@ -128,22 +128,36 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0, require
 	if not streamer._delta_store.save_region(best_key):
 		streamer._delta_store.mark_dirty(best_key, "resources", "harvested", _harvested.get(region_id, {}))
 		return "Harvest could not be saved. Try again."
+	var previous_harvested: Dictionary = _harvested.get(region_id, {}).duplicate(true)
+	var previous_inventory := inventory.duplicate(true)
+	var previous_durability := tool_durability
 	_harvested[region_id] = harvested
 	inventory[best_type] = int(inventory.get(best_type, 0)) + amount
 	if best_type != "wood" and has_pickaxe:
 		tool_durability = maxi(0, tool_durability - 1)
+	if not _save_player_state():
+		_harvested[region_id] = previous_harvested
+		inventory = previous_inventory
+		tool_durability = previous_durability
+		streamer._delta_store.mark_dirty(best_key, "resources", "harvested", previous_harvested)
+		streamer._delta_store.save_region(best_key)
+		return "Harvest could not be saved. Try again."
 	_resource_nodes[best_id].queue_free()
 	_resource_nodes.erase(best_id)
-	_save_player_state()
 	return "%s +%d (tool %d%%)" % [best_type, amount, tool_durability]
 
 func craft_pickaxe() -> bool:
 	if int(inventory.get("wood", 0)) < 3 or int(inventory.get("stone", 0)) < 2:
 		return false
+	var previous_inventory := inventory.duplicate(true)
+	var previous_durability := tool_durability
 	inventory["wood"] = int(inventory["wood"]) - 3
 	inventory["stone"] = int(inventory["stone"]) - 2
 	tool_durability = 100
-	_save_player_state()
+	if not _save_player_state():
+		inventory = previous_inventory
+		tool_durability = previous_durability
+		return false
 	return true
 
 func inventory_text() -> String:
