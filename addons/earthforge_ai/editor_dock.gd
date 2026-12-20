@@ -21,7 +21,7 @@ var _approve_button: Button
 var _reject_button: Button
 var _timer: Timer
 var _proposal: Dictionary = {}
-var _proposal_original_hash := 0
+var _proposal_original_content := ""
 var _session_active := false
 
 func _ready() -> void:
@@ -206,7 +206,7 @@ func _refresh_logs() -> void:
 
 func _load_proposal() -> void:
 	_proposal.clear()
-	_proposal_original_hash = 0
+	_proposal_original_content = ""
 	_approve_button.disabled = true
 	_reject_button.disabled = true
 	_original_preview.text = ""
@@ -236,7 +236,7 @@ func _load_proposal() -> void:
 			_proposal_summary.text += "\nOriginal file could not be read."
 		else:
 			var original_content := original.get_as_text()
-			_proposal_original_hash = hash(original_content)
+			_proposal_original_content = original_content
 			_original_preview.text = _preview_text(original_content)
 			original.close()
 			_proposed_preview.text = _preview_text(content)
@@ -267,7 +267,7 @@ func _approve_proposal() -> void:
 		return
 	var current_content := current_file.get_as_text()
 	current_file.close()
-	if hash(current_content) != _proposal_original_hash:
+	if current_content != _proposal_original_content:
 		_status.text = "Approval blocked: target changed after preview. Refresh and review the new original."
 		_load_proposal()
 		return
