@@ -38,11 +38,14 @@ func _run() -> void:
 	var world_probe = world_script.new()
 	world_probe._build_player()
 	var probe_player: CharacterBody3D = world_probe.player
-	var probe_shape := probe_player.get_node("CollisionShape3D") as CollisionShape3D
-	var probe_capsule := probe_shape.shape as CapsuleShape3D
-	var capsule_bottom := probe_shape.position.y - probe_capsule.height * 0.5
-	if absf(capsule_bottom - 0.005) > 0.01:
-		failures += _fail("player capsule foot offset must align with player origin")
+	var probe_shape := probe_player.get_node_or_null("PlayerCollision") as CollisionShape3D
+	if probe_shape == null or not probe_shape.shape is CapsuleShape3D:
+		failures += _fail("player capsule collision node must exist")
+	else:
+		var probe_capsule := probe_shape.shape as CapsuleShape3D
+		var capsule_bottom := probe_shape.position.y - probe_capsule.height * 0.5
+		if absf(capsule_bottom - 0.005) > 0.01:
+			failures += _fail("player capsule foot offset must align with player origin")
 	if probe_player.floor_snap_length < 0.5 or probe_player.motion_mode != CharacterBody3D.MOTION_MODE_GROUNDED:
 		failures += _fail("player grounded floor-snap configuration")
 	if probe_player.safe_margin <= 0.0:

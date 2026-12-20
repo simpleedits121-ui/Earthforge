@@ -406,6 +406,7 @@ func _build_player() -> void:
 	player.safe_margin = 0.04
 	player.position = Vector3(0, _height(0, 0) + 3.0, 12)
 	var shape_node := CollisionShape3D.new()
+	shape_node.name = "PlayerCollision"
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.38
 	capsule.height = 1.75
