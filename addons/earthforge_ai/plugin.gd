@@ -6,7 +6,7 @@ var _dock: Control
 
 func _enter_tree() -> void:
 	_dock = DOCK_SCRIPT.new()
-	_dock.name = "EARTHFORGE AI"
+	_dock.name = "Game Test Cockpit"
 	add_control_to_dock(DOCK_SLOT_RIGHT_UL, _dock)
 
 func _exit_tree() -> void:

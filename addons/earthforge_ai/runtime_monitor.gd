@@ -28,7 +28,12 @@ func _ready() -> void:
 	_write_event("monitor_started", {
 		"project_version": str(ProjectSettings.get_setting("application/config/version", "unspecified")),
 		"engine": "godot",
+		"adapter_version": "0.3.0",
 		"engine_version": Engine.get_version_info(),
+		"platform": OS.get_name(),
+		"device_model": OS.get_model(),
+		"processor": OS.get_processor_name(),
+		"renderer": str(RenderingServer.get_video_adapter_name()),
 		"udp_port": UDP_PORT,
 		"listen_error": _listen_error
 	})
