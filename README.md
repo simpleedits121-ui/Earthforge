@@ -8,6 +8,7 @@ The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
 - Four distance-selected terrain grid resolutions (48, 24, 12, 6) with edge skirts; newly streamed cardinal neighbours are constrained to at most one LOD step (2:1 grid ratio) where their existing neighbours allow it, each region retains its actual generated LOD level, and loaded regions are periodically re-evaluated and asynchronously rebuilt when their target LOD changes.
 - Main-thread terrain mesh/collision creation and a queued secondary assembly path.
+- Worker completion revalidates the resulting region's LOD against the latest camera position and loaded neighbours, queueing a follow-up rebuild when the camera moved during generation.
 - Frame-budgeted water/foliage and cave-mesh jobs (one queued step per frame).
 - A deterministic signed-density underground field with a tunnel corridor and spherical carve edits.
 - River strips build only intersecting tile rows and generate indices from emitted vertices, avoiding invalid triangles where the river enters or exits a streamed region.

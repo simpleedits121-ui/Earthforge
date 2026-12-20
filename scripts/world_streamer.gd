@@ -86,6 +86,7 @@ func _poll_worker() -> void:
 		if _regions.has(_worker_key) and is_instance_valid(_regions[_worker_key]):
 			var existing: EarthforgeTerrainRegion = _regions[_worker_key]
 			existing.rebuild_surface_from_data(data, _worker_lod)
+			_queue_lod_correction(_worker_key)
 		_worker_rebuild = false
 		return
 	if _regions.has(_worker_key):
@@ -108,6 +109,28 @@ func _poll_worker() -> void:
 	_cave_chunks[_worker_key] = cave
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
 	region_entered.emit(_worker_key)
+	_queue_lod_correction(_worker_key)
+
+
+func _queue_lod_correction(key: Vector2i) -> void:
+	# A worker can finish after the camera crosses a region boundary. Re-check
+	# against the latest camera position and loaded neighbours before going idle.
+	if not _regions.has(key) or not is_instance_valid(_regions[key]):
+		return
+	var viewer := get_viewport().get_camera_3d()
+	if viewer == null:
+		return
+	var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
+	var distance := viewer.global_position.distance_to(point)
+	var neighbours: Array = []
+	for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var neighbour_key := key + offset
+		if _regions.has(neighbour_key) and is_instance_valid(_regions[neighbour_key]):
+			neighbours.append((_regions[neighbour_key] as EarthforgeTerrainRegion).lod_level)
+	var target := EarthforgeTerrainLOD.constrain_to_neighbours(EarthforgeTerrainLOD.level_for_distance(distance, region_size), neighbours)
+	var current: EarthforgeTerrainRegion = _regions[key]
+	if current.lod_level != target and not _pending_rebuild.has(key):
+		_pending_rebuild.append(key)
 
 func _start_next_job() -> void:
 	if _worker_running:
