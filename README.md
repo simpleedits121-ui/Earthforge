@@ -2,7 +2,7 @@
 
 Android-first procedural open-world survival game development project.
 
-## World Slice 0.7 — cave sampling and extraction pass
+## World Slice 0.8 — world editing and resource loop
 
 The current Godot source contains:
 - Deterministic terrain surface data generated on one worker thread.
@@ -16,27 +16,27 @@ The current Godot source contains:
 - Marching-tetrahedra extraction with a cached density lattice: each grid vertex is sampled once instead of being repeatedly sampled by adjacent cubes.
 - Separate worker-generated cave visual and coarser collision meshes; the collision extraction uses twice the visual sample spacing to reduce physics geometry cost. Empty collision output now leaves no empty StaticBody or CollisionShape in the scene.
 - Generated cave collision and separate surface excavation: the DIG interaction now lowers the terrain using sparse radial height deltas, rebuilds the edited region surface/collision, and saves the edit in the terrain category.
-- Versioned region delta storage; cave-cell deltas load and save with region lifecycle. Dirty writes now hydrate the existing region payload first, so updating terrain, structures or caves cannot erase edits stored in another category; incompatible versions and mismatched region coordinates are rejected safely.
+- Persistent world-edit system: place/remove collidable wooden foundations, deterministic region resource nodes, harvest wood/stone/ore into inventory, and persist harvested-node IDs and structure records per region. Region entry restores structures and suppresses previously harvested nodes; region exit cleans transient scene nodes.\n- Versioned region delta storage; cave-cell deltas load and save with region lifecycle, and resource harvest records persist independently from structures and terrain. Dirty writes now hydrate the existing region payload first, so updating terrain, structures or caves cannot erase edits stored in another category; incompatible versions and mismatched region coordinates are rejected safely.
 - LOW/BALANCED/HIGH quality profiles affecting shadows, region radius and assembly budget.
 - A headless smoke-test script for terrain grid counts, shared-edge height agreement, LOD selection and stored region LOD state, coarse-grid cave-edit visibility, cave mesh creation, reduced cave collision geometry and empty-collision physics-body handling, partial river/tile intersection index bounds and JSON-backed cave-delta persistence round trips and multi-category merge preservation, plus surface excavation falloff and JSON-safe edit data.
 
 ## Open and test on Android
 1. Open the repository in Godot 4.7.2 Android Editor.
 2. Import `project.godot` and run the main scene.
-3. Use touch movement/look, JUMP, FORAGE, DRINK and DIG controls.
+3. Use touch movement/look, JUMP, FORAGE, DRINK, DIG, MINE, BUILD and REMOVE controls.
 4. Run the smoke test where a Godot command-line runtime is available:
    `godot --headless --path . --script res://tests/earthforge_smoke_test.gd`
 
 ## Honest technical boundaries
 - LOD uses distance-selected grids, cardinal-neighbour LOD balancing and skirts, but not full transition stitching or morphing. Conflicting neighbour levels are resolved by minimizing the worst LOD gap; if neighbours differ by more than one step, a perfect local constraint is mathematically impossible until surrounding regions rebalance. Skirts remain the crack-hiding fallback. Shared terrain heights are deterministic; the test script checks matching samples along a shared edge and LOD constraint rules.
 - Cave visual extraction remains a coarse 4 m marching-tetrahedra prototype; collision uses an 8 m sample step to reduce physics geometry. Mesh and collision resource creation still occur on the main thread and may cause a frame spike; collision simplification can also miss narrow features.
-- DIG currently applies a radial surface depression in the loaded region and persists it; underground cave carving remains a separate operation. Surface edit records use numeric center coordinates for JSON portability, and versioned worker results prevent an older in-flight terrain rebuild from overwriting a newer excavation. Excavation is a heightfield edit, not yet a true volumetric cut connecting the surface to caves. No building placement or mining inventory loop is wired yet.
-- Region delta storage now preserves independent terrain, structure and cave categories across successive writes. Terrain deformation and structure placement are not yet wired to gameplay.
+- DIG currently applies a radial surface depression in the loaded region and persists it; underground cave carving remains a separate operation. Surface edit records use numeric center coordinates for JSON portability, and versioned worker results prevent an older in-flight terrain rebuild from overwriting a newer excavation. Excavation is a heightfield edit, not yet a true volumetric cut connecting the surface to caves. Building foundations have collision and region-persistent placement/removal. Resource nodes are deterministic per region and harvesting is persisted; inventory is currently a session-level counter, not yet a player-save payload. Surface excavation remains a heightfield depression and does not yet cut a continuous voxel tunnel through the surface into caves; underground carving is a separate density operation.
+- Region delta storage now preserves independent terrain, structure and cave categories across successive writes. Terrain deformation, structure placement/removal and resource harvest persistence are wired to gameplay.
 - Quality scaling is FPS-driven and not thermal-aware. 60 FPS remains a target, not a measured claim.
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
 ## Next engineering targets
-Incremental cave mesh upload/collision scheduling, full neighbour-aware LOD transition stitching and dynamic LOD rebalancing, surface terrain edits and collision rebuild, save/load tests, thermal-aware scaling, region pooling and on-device profiling.
+True unified surface-to-cave volumetric excavation, player inventory persistence, crafting/tool durability, structure snapping/blueprints, full neighbour-aware LOD transition stitching, region pooling and on-device profiling.
 
 ## Technology policy
 Godot remains the playable prototype environment. Android-first and free tooling remain hard constraints. Rust/native acceleration is reserved for systems proven to be bottlenecks by profiling.

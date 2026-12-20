@@ -125,6 +125,7 @@ func _run() -> void:
 	# Editing a second category after loading an existing region must preserve
 	# the first category instead of replacing the complete region payload.
 	writer.mark_dirty(region_key, "structures", "placed", {"count": 2})
+	writer.mark_dirty(region_key, "resources", "harvested", {"node_a": true})
 	if not writer.save_region(region_key):
 		failures += _fail("multi-category region delta save")
 	var merged := reader.get_delta(region_key)
@@ -132,6 +133,8 @@ func _run() -> void:
 		failures += _fail("region save erased previously persisted cave edits")
 	if merged.get("structures", {}).get("placed", {}).get("count", 0) != 2:
 		failures += _fail("region save lost newly persisted structure edits")
+	if not merged.get("resources", {}).get("harvested", {}).get("node_a", false):
+		failures += _fail("region save lost harvested resource state")
 	var save_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/region_%d_%d.delta.json" % [test_world_id, region_key.x, region_key.y])
 	if FileAccess.file_exists(save_path):
 		DirAccess.remove_absolute(save_path)

@@ -8,7 +8,7 @@ const ROOT := "user://earthforge/worlds"
 var _dirty: Dictionary = {}
 
 func mark_dirty(region: Vector2i, category: String, key: String, value: Variant) -> void:
-	if not ["terrain", "structures", "caves"].has(category):
+	if not ["terrain", "structures", "caves", "resources"].has(category):
 		push_warning("EARTHFORGE: ignored unknown delta category '%s'" % category)
 		return
 	var id := _region_id(region)
@@ -27,7 +27,7 @@ func get_delta(region: Vector2i) -> Dictionary:
 	return _load_disk_delta(region)
 
 func _load_disk_delta(region: Vector2i) -> Dictionary:
-	var empty := {"terrain": {}, "structures": {}, "caves": {}}
+	var empty := {"terrain": {}, "structures": {}, "caves": {}, "resources": {}}
 	var path := _path(region)
 	if not FileAccess.file_exists(path):
 		return empty
@@ -45,7 +45,7 @@ func _load_disk_delta(region: Vector2i) -> Dictionary:
 	if not payload is Dictionary:
 		return empty
 	var result := empty.duplicate(true)
-	for category in ["terrain", "structures", "caves"]:
+	for category in ["terrain", "structures", "caves", "resources"]
 		var bucket = payload.get(category, {})
 		if bucket is Dictionary:
 			result[category] = bucket.duplicate(true)

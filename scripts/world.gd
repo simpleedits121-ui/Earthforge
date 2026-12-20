@@ -29,6 +29,8 @@ var performance_governor: EarthforgePerformanceGovernor
 var performance_label: Label
 var quality_shadow_enabled := true
 var world_streamer: EarthforgeWorldStreamer
+var edit_system: EarthforgeWorldEditSystem
+var inventory_label: Label
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -36,6 +38,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_streaming_world()
 	_build_player()
+	_build_edit_system()
 	_build_hud()
 	_build_performance_governor()
 	_update_sky()
@@ -52,6 +55,8 @@ func _process(delta: float) -> void:
 		status_label.text = "FOOD  %03d   WATER  %03d   WARMTH  %03d" % [int(hunger), int(thirst), int(warmth)]
 		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
 			performance_label.text = "PERF  %02d FPS  •  %s" % [int(performance_governor.average_fps), performance_governor.quality_label()]
+		if is_instance_valid(inventory_label) and is_instance_valid(edit_system):
+			inventory_label.text = edit_system.inventory_text()
 		time_label.text = "DAYLIGHT  %02d:%02d" % [int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0))]
 	if hunger <= 0.0 or thirst <= 0.0:
 		hint_label.text = "You are fading. Find water and food."
@@ -136,6 +141,12 @@ func _build_streaming_world() -> void:
 	world_streamer.generation_budget = 1
 	world_streamer.configure(481516)
 	add_child(world_streamer)
+
+func _build_edit_system() -> void:
+	edit_system = EarthforgeWorldEditSystem.new()
+	edit_system.name = "WorldEditSystem"
+	add_child(edit_system)
+	edit_system.configure(world_streamer, 481516)
 
 func _build_performance_governor() -> void:
 	performance_governor = EarthforgePerformanceGovernor.new()
@@ -356,6 +367,9 @@ func _build_hud() -> void:
 	performance_label = Label.new()
 	performance_label.add_theme_font_size_override("font_size", 13)
 	labels.add_child(performance_label)
+	inventory_label = Label.new()
+	inventory_label.add_theme_font_size_override("font_size", 13)
+	labels.add_child(inventory_label)
 	panel.add_child(labels)
 	layer.add_child(panel)
 	hint_label = Label.new()
@@ -418,6 +432,9 @@ func _build_hud() -> void:
 	dig.offset_bottom = -155
 	dig.pressed.connect(_dig_cave)
 	layer.add_child(dig)
+	var mine := _make_action_button(layer, "MINE", Vector2(-250, -225), Vector2(-145, -155), _mine_resource)
+	var build := _make_action_button(layer, "BUILD", Vector2(-365, -225), Vector2(-260, -155), _place_structure)
+	var remove := _make_action_button(layer, "REMOVE", Vector2(-480, -225), Vector2(-375, -155), _remove_structure)
 
 func _forage() -> void:
 	hunger = minf(100.0, hunger + 28.0)
@@ -456,3 +473,42 @@ func _dig_cave() -> void:
 		hint_label.text = "Underground density carved."
 	else:
 		hint_label.text = "No loaded region here yet. Explore and try again."
+
+func _make_action_button(layer: CanvasLayer, caption: String, top_left: Vector2, bottom_right: Vector2, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.offset_left = top_left.x
+	button.offset_right = bottom_right.x
+	button.offset_top = top_left.y
+	button.offset_bottom = bottom_right.y
+	button.pressed.connect(action)
+	layer.add_child(button)
+	return button
+
+func _mine_resource() -> void:
+	if not is_instance_valid(edit_system) or not is_instance_valid(player):
+		return
+	var result := edit_system.harvest_nearest(player.global_position)
+	hint_label.text = "Collected " + result if not result.is_empty() else "No resource node nearby. Move closer."
+
+func _place_structure() -> void:
+	if not is_instance_valid(edit_system) or not is_instance_valid(player):
+		return
+	var forward := -camera.global_transform.basis.z
+	var target := player.global_position + Vector3(forward.x, 0.0, forward.z).normalized() * 4.0
+	if edit_system.place_structure(target):
+		hint_label.text = "Wood foundation placed and saved."
+	else:
+		hint_label.text = "Cannot build outside a loaded region."
+
+func _remove_structure() -> void:
+	if not is_instance_valid(edit_system) or not is_instance_valid(player):
+		return
+	if edit_system.remove_nearest_structure(player.global_position + (-camera.global_transform.basis.z) * 3.0):
+		hint_label.text = "Nearest structure removed and saved."
+	else:
+		hint_label.text = "No placed structure close enough."
