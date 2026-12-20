@@ -148,9 +148,6 @@ func _run() -> void:
 	var player_path := ProjectSettings.globalize_path("user://earthforge/worlds/%s/player_state.json" % test_world_id)
 	if FileAccess.file_exists(player_path):
 		DirAccess.remove_absolute(player_path)
-	writer.free()
-	reader.free()
-
 
 	# Save-slot index, metadata, migration and write-ahead journal recovery.
 	var slot_id := "phase3_slot_test"
@@ -203,6 +200,9 @@ func _run() -> void:
 	var index_path := ProjectSettings.globalize_path("user://earthforge/slots.json")
 	if FileAccess.file_exists(index_path):
 		DirAccess.remove_absolute(index_path)
+
+	writer.free()
+	reader.free()
 
 	if failures == 0:
 		print("EARTHFORGE SMOKE TESTS PASSED")
