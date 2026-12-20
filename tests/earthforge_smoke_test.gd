@@ -229,6 +229,29 @@ func _run() -> void:
 	writer.free()
 	reader.free()
 
+	# Climate determinism, seasonal boundaries, transitions and persistence.
+	var climate_a := EarthforgeClimateSystem.new()
+	var climate_b := EarthforgeClimateSystem.new()
+	climate_a.configure(481516, 15)
+	climate_b.configure(481516, 15)
+	if climate_a.snapshot() != climate_b.snapshot():
+		failures += _fail("climate seed determinism")
+	if climate_a.season_index(0) != 0 or climate_a.season_index(7) != 1 or climate_a.season_index(21) != 3:
+		failures += _fail("season cycle boundaries")
+	climate_a.advance(180.0, 15)
+	if climate_a.weather_index == climate_b.weather_index:
+		failures += _fail("weather transition did not advance")
+	var climate_saved := climate_a.export_state()
+	var climate_restored := EarthforgeClimateSystem.new()
+	climate_restored.import_state(climate_saved, 15)
+	if climate_restored.export_state() != climate_saved:
+		failures += _fail("climate state save/load round trip")
+	if float(climate_restored.snapshot().get("sunlight_multiplier", 0.0)) <= 0.0:
+		failures += _fail("climate sunlight multiplier invalid")
+	climate_a.free()
+	climate_b.free()
+	climate_restored.free()
+
 	var mobile_low := EarthforgeMobileQualityProfile.settings_for_tier(0)
 	var mobile_high := EarthforgeMobileQualityProfile.settings_for_tier(2)
 	if bool(mobile_low["shadow_enabled"]) or float(mobile_low["render_scale"]) >= 1.0:

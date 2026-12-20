@@ -43,6 +43,8 @@ var edit_system: EarthforgeWorldEditSystem
 var inventory_label: Label
 var spawn_ready := false
 var live_update_manager: EarthforgeLiveUpdateManager
+var climate_system: EarthforgeClimateSystem
+var world_day := 0
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -56,15 +58,24 @@ func _ready() -> void:
 	_load_world_state()
 	_build_hud()
 	_build_performance_governor()
+	climate_system = EarthforgeClimateSystem.new()
+	climate_system.configure(481516, world_day)
+	add_child(climate_system)
 	_update_sky()
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	var previous_clock := clock
 	clock = fposmod(clock + delta / 360.0, 1.0)
-	hunger = maxf(0.0, hunger - delta * 0.10)
-	thirst = maxf(0.0, thirst - delta * 0.16)
+	if clock < previous_clock:
+		world_day += 1
+	if is_instance_valid(climate_system):
+		climate_system.advance(delta, world_day)
+	var climate := climate_system.snapshot() if is_instance_valid(climate_system) else {"hunger_rate": 1.0, "thirst_rate": 1.0, "warmth_modifier": 0.0}
+	hunger = maxf(0.0, hunger - delta * 0.10 * float(climate.get("hunger_rate", 1.0)))
+	thirst = maxf(0.0, thirst - delta * 0.16 * float(climate.get("thirst_rate", 1.0)))
 	var daylight := maxf(0.0, sin(clock * TAU))
-	warmth = clampf(warmth + (daylight - 0.30) * delta * 0.45, 0.0, 100.0)
+	warmth = clampf(warmth + (daylight - 0.30 + float(climate.get("warmth_modifier", 0.0))) * delta * 0.45, 0.0, 100.0)
 	_update_sky()
 	world_save_timer += delta
 	if world_save_timer >= 30.0:
@@ -76,7 +87,8 @@ func _process(delta: float) -> void:
 			performance_label.text = "PERF  %02d FPS  •  %s" % [int(performance_governor.average_fps), performance_governor.quality_label()]
 		if is_instance_valid(inventory_label) and is_instance_valid(edit_system):
 			inventory_label.text = edit_system.inventory_text()
-		time_label.text = "DAYLIGHT  %02d:%02d" % [int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0))]
+		var climate_text := climate_system.display_label() if is_instance_valid(climate_system) else "CLEAR"
+		time_label.text = "DAY %d  %02d:%02d  •  %s" % [world_day + 1, int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0)), climate_text]
 	if hunger <= 0.0 or thirst <= 0.0:
 		hint_label.text = "You are fading. Find water and food."
 	elif warmth < 20.0:
@@ -674,6 +686,8 @@ func _update_sky() -> void:
 	var angle := clock * TAU
 	sun.rotation.x = -angle
 	var daylight := clampf(sin(angle) * 1.2 + 0.15, 0.04, 1.2)
+	if is_instance_valid(climate_system):
+		daylight *= float(climate_system.snapshot().get("sunlight_multiplier", 1.0))
 	sun.light_energy = daylight
 	sun.light_color = Color(1.0, 0.72, 0.48).lerp(Color(1.0, 0.97, 0.88), clampf(daylight, 0, 1))
 	sun.shadow_enabled = quality_shadow_enabled and daylight > 0.12
@@ -769,6 +783,9 @@ func _save_world_state() -> void:
 	state["world_seed"] = world_seed
 	store.save_world_metadata(_active_world_id(), {"display_name": String(metadata.get("display_name", "EARTHFORGE Survival")), "world_seed": world_seed, "world_type": "survival"})
 	state["clock"] = clock
+	state["world_day"] = world_day
+	if is_instance_valid(climate_system):
+		state["climate"] = climate_system.export_state()
 	state["hunger"] = hunger
 	state["thirst"] = thirst
 	state["warmth"] = warmth
@@ -787,6 +804,9 @@ func _load_world_state() -> void:
 	var saved_seed := int(state.get("world_seed", 481516))
 	world_streamer.configure(saved_seed)
 	clock = fposmod(float(state.get("clock", clock)), 1.0)
+	world_day = maxi(0, int(state.get("world_day", 0)))
+	if is_instance_valid(climate_system):
+		climate_system.import_state(state.get("climate", {}), world_day)
 	hunger = clampf(float(state.get("hunger", hunger)), 0.0, 100.0)
 	thirst = clampf(float(state.get("thirst", thirst)), 0.0, 100.0)
 	warmth = clampf(float(state.get("warmth", warmth)), 0.0, 100.0)

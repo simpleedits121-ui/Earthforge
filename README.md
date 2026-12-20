@@ -39,6 +39,9 @@ The current Godot source contains:
 - Quality scaling is FPS-driven and not thermal-aware. 60 FPS remains a target, not a measured claim. The current procedural art direction is a mobile-friendly natural-world foundation, not yet comparable to the authored asset density, animation, material fidelity or lighting of RDR2.
 - Godot runtime parsing and Moto G96 device profiling have not yet been performed in this workflow.
 
+## Phase 4 — deterministic climate foundation
+The world now tracks elapsed world days, four seasonal periods, and deterministic weather transitions between clear, overcast, rain and fog. Weather and season modifiers affect sunlight, warmth, hunger and thirst demand. The climate state is versioned and included in player/world snapshots, so loading a save restores the current weather phase and transition timer. This first layer avoids per-instance weather particles to keep simulation inexpensive on mobile; visible rain/fog effects and wind-driven vegetation response remain future work.
+
 ## Phase 3 — world persistence
 Region edits and player state persist independently. Player snapshots include inventory, tool durability, survival meters, day/night time, player position and camera/player rotation. Save slots have validated IDs, a persistent slot index, per-slot world metadata, schema-versioned snapshots and a v1-to-v2 player-state migration path. JSON writes use a write-ahead journal plus temporary-file/backup replacement; the next read can replay an interrupted write. Region deltas accept the previous v1 envelope and normalize it to the current category schema on save. Slot metadata and state are stored under `user://earthforge/worlds/<slot_id>/`.
 
