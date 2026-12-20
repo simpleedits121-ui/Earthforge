@@ -55,12 +55,12 @@ func _ready() -> void:
 	_ensure_world_metadata()
 	_build_player()
 	_build_edit_system()
-	_load_world_state()
-	_build_hud()
-	_build_performance_governor()
 	climate_system = EarthforgeClimateSystem.new()
 	climate_system.configure(481516, world_day)
 	add_child(climate_system)
+	_load_world_state()
+	_build_hud()
+	_build_performance_governor()
 	_update_sky()
 
 func _process(delta: float) -> void:
@@ -803,6 +803,8 @@ func _load_world_state() -> void:
 		return
 	var saved_seed := int(state.get("world_seed", 481516))
 	world_streamer.configure(saved_seed)
+	if is_instance_valid(climate_system):
+		climate_system.configure(saved_seed, int(state.get("world_day", 0)))
 	clock = fposmod(float(state.get("clock", clock)), 1.0)
 	world_day = maxi(0, int(state.get("world_day", 0)))
 	if is_instance_valid(climate_system):
