@@ -18,3 +18,11 @@ environment/defaults/default_clear_color=Color(0.48, 0.67, 0.82, 1)
 
 [physics]
 3d/default_gravity=9.8
+
+[autoload]
+
+EarthforgeAIMonitor="*res://addons/earthforge_ai/runtime_monitor.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/earthforge_ai/plugin.cfg")
