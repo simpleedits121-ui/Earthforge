@@ -33,6 +33,22 @@ func _run() -> void:
 	if not JSON.stringify(surface_edit).contains("center_x"):
 		failures += _fail("surface edit did not serialize as primitive JSON data")
 
+	# Phase 2 regression: the capsule's lower end must align with the player foot origin.
+	var world_script: Script = load("res://scripts/world.gd")
+	var world_probe: Node3D = world_script.new()
+	world_probe._build_player()
+	var probe_player: CharacterBody3D = world_probe.player
+	var probe_shape := probe_player.get_node("CollisionShape3D") as CollisionShape3D
+	var probe_capsule := probe_shape.shape as CapsuleShape3D
+	var capsule_bottom := probe_shape.position.y - probe_capsule.height * 0.5
+	if absf(capsule_bottom - 0.005) > 0.01:
+		failures += _fail("player capsule foot offset must align with player origin")
+	if probe_player.floor_snap_length < 0.5 or probe_player.motion_mode != CharacterBody3D.MOTION_MODE_GROUNDED:
+		failures += _fail("player grounded floor-snap configuration")
+	if probe_player.safe_margin <= 0.0:
+		failures += _fail("player collision safe margin")
+	world_probe.free()
+
 	var lod_region := EarthforgeTerrainRegion.new()
 	lod_region.build_from_surface_data(64.0, 481516, Vector2i(0, 0), near, 2)
 	if lod_region.lod_level != 2:

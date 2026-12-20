@@ -97,7 +97,7 @@ func _physics_process(delta: float) -> void:
 		if is_nan(ground_height):
 			player.velocity = Vector3.ZERO
 			return
-		player.global_position.y = ground_height + 1.15
+		player.global_position.y = ground_height + 0.03
 		player.velocity = Vector3.ZERO
 		spawn_ready = true
 		hint_label.text = "Ground contact confirmed. Explore • Survive • Build."
@@ -125,12 +125,16 @@ func _physics_process(delta: float) -> void:
 		stamina = minf(100.0, stamina + STAMINA_RECOVERY * delta)
 	player.velocity.x = direction.x * movement_speed
 	player.velocity.z = direction.z * movement_speed
-	if not player.is_on_floor():
+	if player.is_on_floor():
+		if Input.is_action_just_pressed("jump"):
+			player.velocity.y = JUMP_VELOCITY
+		elif player.velocity.y < 0.0:
+			player.velocity.y = 0.0
+	else:
 		player.velocity.y -= 9.8 * delta
-	elif Input.is_action_just_pressed("jump"):
-		player.velocity.y = JUMP_VELOCITY
 	player.move_and_slide()
-	camera.look_at(player.global_position + Vector3(0.0, 1.15, 0.0), Vector3.UP)
+	# Keep the camera's touch-controlled pitch; looking at the player every frame
+	# overwrote drag input and made the mobile camera feel unresponsive.
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -381,6 +385,13 @@ func _mat(color: Color) -> StandardMaterial3D:
 func _build_player() -> void:
 	player = CharacterBody3D.new()
 	player.name = "Explorer"
+	# Character origin is at the feet; floor snap stabilizes contact on streamed triangles.
+	player.motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
+	player.floor_snap_length = 0.65
+	player.floor_max_angle = deg_to_rad(50.0)
+	player.floor_stop_on_slope = true
+	player.floor_constant_speed = true
+	player.safe_margin = 0.04
 	player.position = Vector3(0, _height(0, 0) + 3.0, 12)
 	var shape_node := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()

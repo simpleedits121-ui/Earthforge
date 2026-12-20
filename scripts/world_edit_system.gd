@@ -97,15 +97,22 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0) -> Stri
 		return ""
 	if best_type == "ore" and tool_durability <= 0:
 		return "Craft a pickaxe before mining ore."
-	if best_type != "wood" and tool_durability > 0:
-		tool_durability -= 1
-	var amount := 2 if best_type == "stone" and tool_durability > 0 else 1
+	# Calculate yield before consuming durability: the final pickaxe use keeps its yield.
+	var has_pickaxe := tool_durability > 0
+	var amount := 2 if best_type == "stone" and has_pickaxe else 1
+	var region_id := _region_id(best_key)
+	var harvested: Dictionary = _harvested.get(region_id, {}).duplicate(true)
+	harvested[best_id] = true
+	streamer._delta_store.mark_dirty(best_key, "resources", "harvested", harvested)
+	if not streamer._delta_store.save_region(best_key):
+		streamer._delta_store.mark_dirty(best_key, "resources", "harvested", _harvested.get(region_id, {}))
+		return "Harvest could not be saved. Try again."
+	_harvested[region_id] = harvested
 	inventory[best_type] = int(inventory.get(best_type, 0)) + amount
-	_harvested[_region_id(best_key)][best_id] = true
+	if best_type != "wood" and has_pickaxe:
+		tool_durability = maxi(0, tool_durability - 1)
 	_resource_nodes[best_id].queue_free()
 	_resource_nodes.erase(best_id)
-	streamer._delta_store.mark_dirty(best_key, "resources", "harvested", _harvested[_region_id(best_key)])
-	streamer._delta_store.save_region(best_key)
 	_save_player_state()
 	return "%s +%d (tool %d%%)" % [best_type, amount, tool_durability]
 
