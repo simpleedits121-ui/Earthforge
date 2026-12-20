@@ -90,7 +90,6 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 			_phase = ""
 			status_changed.emit("Update pack could not be mounted. Existing game was not changed.")
 			return
-		ResourceLoader.reload_cached_resources()
 		_phase = ""
 		status_changed.emit("Update loaded successfully. Restarting the game scene…")
 		get_tree().call_deferred("reload_current_scene")
