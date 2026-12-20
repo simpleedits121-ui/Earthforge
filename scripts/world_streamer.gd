@@ -136,7 +136,7 @@ func _queue_lod_correction(key: Vector2i) -> void:
 	var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
 	var distance := viewer.global_position.distance_to(point)
 	var neighbours: Array = []
-	for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+	for offset: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 		var neighbour_key := key + offset
 		if _regions.has(neighbour_key) and is_instance_valid(_regions[neighbour_key]):
 			neighbours.append((_regions[neighbour_key] as EarthforgeTerrainRegion).lod_level)
@@ -171,7 +171,7 @@ func _start_next_job() -> void:
 			distance = viewer.global_position.distance_to(center_point)
 		var desired_lod := EarthforgeTerrainLOD.level_for_distance(distance, region_size)
 		var neighbour_levels: Array = []
-		for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for offset: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var neighbour_key := key + offset
 			if _regions.has(neighbour_key):
 				var neighbour: EarthforgeTerrainRegion = _regions[neighbour_key]
@@ -214,7 +214,7 @@ func _refresh(center: Vector2i) -> void:
 			var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
 			distance = viewer.global_position.distance_to(point)
 		var neighbour_levels: Array = []
-		for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for offset: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var neighbour_key := key + offset
 			if _regions.has(neighbour_key):
 				neighbour_levels.append((_regions[neighbour_key] as EarthforgeTerrainRegion).lod_level)
