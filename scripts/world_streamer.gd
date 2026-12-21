@@ -487,6 +487,19 @@ func surface_height_at(world_position: Vector3) -> float:
 	var region: EarthforgeTerrainRegion = _regions[key]
 	return region.height_at(world_position.x, world_position.z)
 
+func biome_at(world_position: Vector3) -> String:
+	return EarthforgeTerrainRegion.biome_at(world_position.x, world_position.z, _seed)
+
+func get_streaming_stats() -> Dictionary:
+	return {
+		"loaded": _regions.size(),
+		"pending": _pending.size(),
+		"rebuilds": _pending_rebuild.size(),
+		"active_radius": active_radius,
+		"worker_busy": _worker_running,
+		"queued_assembly": _assembly_budget._queue.size() if is_instance_valid(_assembly_budget) else 0
+	}
+
 func active_region_count() -> int:
 	return _regions.size()
 

@@ -99,7 +99,6 @@ func _apply_mesh_data(data: Dictionary) -> void:
 				break
 	if valid_collision:
 		var faces := PackedVector3Array()
-		faces.resize(collision_vertices.size())
 		for i in range(0, collision_vertices.size(), 3):
 			var a := collision_vertices[i]
 			var b := collision_vertices[i + 1]

@@ -9,6 +9,7 @@ const JUMP_VELOCITY := 5.0
 const SPRINT_SPEED := 9.0
 const STAMINA_DRAIN := 22.0
 const STAMINA_RECOVERY := 14.0
+const CAMERA_DEFAULT_OFFSET := Vector3(0.0, 1.10, 5.8)
 const WORLD_SNAPSHOT_EXPORTER = preload("res://scripts/world_snapshot_exporter.gd")
 
 var player: CharacterBody3D
@@ -19,19 +20,25 @@ var left_leg_pivot: Node3D
 var right_leg_pivot: Node3D
 var left_arm_pivot: Node3D
 var right_arm_pivot: Node3D
+var equipped_tool_mesh: MeshInstance3D
 var walk_phase := 0.0
+var idle_phase := 0.0
 var sun: DirectionalLight3D
 var clock := 0.28
+var health := 100.0
 var hunger := 100.0
 var thirst := 100.0
 var warmth := 100.0
 var stamina := 100.0
 var sprint_toggle := false
 var elapsed := 0.0
+var active_seed := 481516
+var selected_piece_index := 0
 var joy_origin := Vector2.ZERO
 var joy_vector := Vector2.ZERO
 var joy_active := false
 var joystick_knob: Control
+var joystick_pad: Control
 var joystick_center := Vector2.ZERO
 var touch_look_id := -1
 var joy_touch_id := -1
@@ -48,47 +55,67 @@ var performance_label: Label
 var quality_shadow_enabled := true
 var world_streamer: EarthforgeWorldStreamer
 var world_save_timer := 0.0
+var hud_timer := 0.0
 var edit_system: EarthforgeWorldEditSystem
 var inventory_label: Label
 var spawn_ready := false
 var live_update_manager: EarthforgeLiveUpdateManager
 var climate_system: EarthforgeClimateSystem
+var survival_model: EarthforgeSurvivalModel
 var world_environment: Environment
 var sky_material: ProceduralSkyMaterial
 var weather_particles: GPUParticles3D
 var world_day := 0
 var world_menu: PopupMenu
+var craft_menu: PopupMenu
 var world_menu_slots: Dictionary = {}
+var craft_menu_recipes: Dictionary = {}
 var progression: EarthforgeProgression
 var objective_label: Label
+var piece_button: Button
+var death_overlay: PanelContainer
+var death_label: Label
+var _milestone_banner_timer := 0.0
+var _milestone_banner_text := ""
+var _last_condition_warning := ""
+var _is_sheltered := false
+var _near_campfire := false
 
 func _ready() -> void:
-	rng.seed = 481516
 	_setup_input()
 	_build_environment()
 	_build_streaming_world()
 	world_streamer._delta_store.world_id = world_streamer._delta_store.get_active_slot_id()
-	_ensure_world_metadata()
+	active_seed = _ensure_world_metadata()
+	rng.seed = active_seed
+	world_streamer.configure(active_seed)
 	_build_player()
 	_build_edit_system()
+	survival_model = EarthforgeSurvivalModel.new()
+	survival_model.condition_changed.connect(_on_survival_condition_changed)
+	survival_model.player_died.connect(_on_player_died)
 	climate_system = EarthforgeClimateSystem.new()
-	climate_system.configure(481516, world_day)
+	climate_system.configure(active_seed, world_day)
 	add_child(climate_system)
 	progression = EarthforgeProgression.new()
 	progression.name = "Progression"
+	progression.milestone_unlocked.connect(_on_milestone_unlocked)
 	add_child(progression)
 	_load_world_state()
 	var wildlife := preload("res://scripts/wildlife_ecosystem.gd").new()
 	wildlife.name = "WildlifeEcosystem"
 	add_child(wildlife)
-	var world_meta := world_streamer._delta_store.load_world_metadata(_active_world_id())
-	wildlife.configure(world_streamer, player, int(world_meta.get("world_seed", 481516)))
+	wildlife.configure(world_streamer, player, active_seed)
 	_build_hud()
 	_build_performance_governor()
 	_update_sky()
+	_refresh_hud()
+	get_viewport().size_changed.connect(_update_joystick_center)
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	if _milestone_banner_timer > 0.0:
+		_milestone_banner_timer = maxf(0.0, _milestone_banner_timer - delta)
 	var previous_clock := clock
 	clock = fposmod(clock + delta / 360.0, 1.0)
 	if clock < previous_clock:
@@ -96,10 +123,37 @@ func _process(delta: float) -> void:
 	if is_instance_valid(climate_system):
 		climate_system.advance(delta, world_day)
 	var climate := climate_system.snapshot() if is_instance_valid(climate_system) else {"hunger_rate": 1.0, "thirst_rate": 1.0, "warmth_modifier": 0.0}
-	hunger = maxf(0.0, hunger - delta * 0.10 * float(climate.get("hunger_rate", 1.0)))
-	thirst = maxf(0.0, thirst - delta * 0.16 * float(climate.get("thirst_rate", 1.0)))
 	var daylight := maxf(0.0, sin(clock * TAU))
-	warmth = clampf(warmth + (daylight - 0.30 + float(climate.get("warmth_modifier", 0.0))) * delta * 0.45, 0.0, 100.0)
+	var weather_name := String(climate.get("weather", "CLEAR"))
+	var biome_name := world_streamer.biome_at(player.global_position) if is_instance_valid(world_streamer) and is_instance_valid(player) else "MEADOW"
+	_is_sheltered = is_instance_valid(edit_system) and is_instance_valid(player) and edit_system.has_shelter_near(player.global_position)
+	_near_campfire = is_instance_valid(edit_system) and is_instance_valid(player) and edit_system.has_campfire_near(player.global_position)
+	if survival_model != null and spawn_ready and survival_model.alive:
+		var season_idx := climate_system.season_index() if is_instance_valid(climate_system) else 0
+		var weather_idx := climate_system.weather_index if is_instance_valid(climate_system) else 0
+		var ambient_c := EarthforgeTerrainRegion.ambient_celsius_for_biome(biome_name, season_idx, daylight, weather_idx)
+		if _near_campfire:
+			ambient_c += 14.0
+		var wetness := 0.85 if weather_name == "RAIN" else (0.25 if weather_name == "FOG" else 0.0)
+		if _is_sheltered or _near_campfire:
+			wetness *= 0.15
+		var shelter := 0.8 if _is_sheltered else (0.45 if _near_campfire else 0.0)
+		var speed := Vector2(player.velocity.x, player.velocity.z).length() if is_instance_valid(player) else 0.0
+		var exertion := clampf(speed / SPRINT_SPEED, 0.0, 1.0)
+		# Keep survival model aligned with action-driven values before stepping.
+		survival_model.hunger = hunger
+		survival_model.hydration = thirst
+		survival_model.stamina = stamina
+		survival_model.health = health
+		survival_model.tick(delta, ambient_c, wetness, shelter, exertion)
+		hunger = maxf(0.0, survival_model.hunger - delta * 0.05 * (float(climate.get("hunger_rate", 1.0)) - 1.0))
+		thirst = maxf(0.0, survival_model.hydration - delta * 0.08 * (float(climate.get("thirst_rate", 1.0)) - 1.0))
+		health = survival_model.health
+		warmth = clampf((survival_model.body_temperature - 31.0) / 7.5 * 100.0, 0.0, 100.0)
+	else:
+		hunger = maxf(0.0, hunger - delta * 0.08 * float(climate.get("hunger_rate", 1.0)))
+		thirst = maxf(0.0, thirst - delta * 0.12 * float(climate.get("thirst_rate", 1.0)))
+		warmth = clampf(warmth + (daylight - 0.30 + float(climate.get("warmth_modifier", 0.0)) + (0.65 if _near_campfire else 0.0)) * delta * 0.45, 0.0, 100.0)
 	_update_sky()
 	_update_weather_presentation(climate)
 	world_save_timer += delta
@@ -108,27 +162,55 @@ func _process(delta: float) -> void:
 		_save_world_state()
 	if is_instance_valid(progression):
 		progression.update_survival(hunger, thirst, warmth, stamina, world_day)
-		if is_instance_valid(objective_label):
-			var objective := progression.current_objective()
-			objective_label.text = "EXPEDITION  %s  %d/%d" % [String(objective.get("title", "Explore")), int(objective.get("progress", 0)), int(objective.get("target", 1))]
+	hud_timer += delta
+	if hud_timer >= 0.1:
+		hud_timer = 0.0
+		_refresh_hud()
+
+func _refresh_hud() -> void:
+	if is_instance_valid(progression) and is_instance_valid(objective_label):
+		var objective := progression.current_objective()
+		objective_label.text = "EXPEDITION  %s  %d/%d" % [String(objective.get("title", "Explore")), int(objective.get("progress", 0)), int(objective.get("target", 1))]
 	if is_instance_valid(status_label):
-		status_label.text = "FOOD %03d   WATER %03d   WARMTH %03d   STAMINA %03d" % [int(hunger), int(thirst), int(warmth), int(stamina)]
-		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
-			performance_label.text = "PERF  %02d FPS  •  %s" % [int(performance_governor.average_fps), performance_governor.quality_label()]
-		if is_instance_valid(inventory_label) and is_instance_valid(edit_system):
-			inventory_label.text = edit_system.inventory_text()
+		var flags := ""
+		if _near_campfire:
+			flags += "  [FIRE]"
+		elif _is_sheltered:
+			flags += "  [SHELTER]"
+		status_label.text = "HP %03d  FOOD %03d  WATER %03d  WARM %03d  STAM %03d%s" % [int(health), int(hunger), int(thirst), int(warmth), int(stamina), flags]
+	if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
+		var perf := performance_governor.snapshot()
+		var stats := world_streamer.get_streaming_stats() if is_instance_valid(world_streamer) else {"loaded": 0}
+		performance_label.text = "PERF  %02d FPS  •  P95 %.1fms  •  %.0fMB  •  %s  •  %dR" % [
+			int(perf["fps"]),
+			float(perf["p95_frame_ms"]),
+			float(perf["memory_mb"]),
+			String(perf["label"]),
+			int(stats["loaded"])
+		]
+	if is_instance_valid(inventory_label) and is_instance_valid(edit_system):
+		inventory_label.text = edit_system.inventory_text()
+		if is_instance_valid(equipped_tool_mesh):
+			equipped_tool_mesh.visible = edit_system.tool_durability > 0 or edit_system.axe_durability > 0
+	if is_instance_valid(time_label):
 		var climate_text := climate_system.display_label() if is_instance_valid(climate_system) else "CLEAR"
-		time_label.text = "DAY %d  %02d:%02d  •  %s" % [world_day + 1, int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0)), climate_text]
-	if hunger <= 0.0:
-		hint_label.text = "Starving. Find green herbs and use FORAGE."
-	elif thirst <= 0.0:
-		hint_label.text = "Dehydrated. " + _river_guidance() + " • Tap DRINK at the bank."
-	elif thirst < 30.0:
-		hint_label.text = "Water running low. " + _river_guidance()
-	elif warmth < 20.0:
-		hint_label.text = "The cold is taking hold. Find shelter or warmth."
-	else:
-		hint_label.text = "Explore • Survive • Build your way forward"
+		var biome := world_streamer.biome_at(player.global_position) if is_instance_valid(world_streamer) and is_instance_valid(player) else "MEADOW"
+		time_label.text = "DAY %d  %02d:%02d  •  %s  •  %s" % [world_day + 1, int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0)), climate_text, biome]
+	if is_instance_valid(hint_label) and spawn_ready:
+		if _milestone_banner_timer > 0.0:
+			hint_label.text = _milestone_banner_text
+		elif survival_model != null and not survival_model.alive:
+			hint_label.text = "You fell. Tap RESPAWN to continue exploring."
+		elif hunger <= 0.0:
+			hint_label.text = "Starving! Find green herbs (FORAGE) or press USE."
+		elif thirst <= 0.0:
+			hint_label.text = "Dehydrated! " + _river_guidance() + " • Tap DRINK at the bank."
+		elif thirst < 30.0:
+			hint_label.text = "Water running low. " + _river_guidance()
+		elif warmth < 20.0:
+			hint_label.text = "Cold! Craft/place a CAMPFIRE or tap REST."
+		elif not _last_condition_warning.is_empty():
+			hint_label.text = _last_condition_warning
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player):
@@ -146,7 +228,11 @@ func _physics_process(delta: float) -> void:
 		player.global_position.y = ground_height + 0.03
 		player.velocity = Vector3.ZERO
 		spawn_ready = true
-		hint_label.text = "Ground contact confirmed. Explore • Survive • Build."
+		if is_instance_valid(hint_label):
+			hint_label.text = "Ground contact confirmed. Explore • Survive • Build."
+		return
+	if survival_model != null and not survival_model.alive:
+		player.velocity = Vector3.ZERO
 		return
 	var input_dir := Vector2(
 		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
@@ -162,7 +248,7 @@ func _physics_process(delta: float) -> void:
 		var target_yaw := atan2(-direction.x, -direction.z)
 		player.rotation.y = lerp_angle(player.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
 		_sync_camera_pivot()
-	var wants_sprint := (sprint_toggle or Input.is_action_pressed("sprint")) and input_strength > 0.15 and stamina > 1.0
+	var wants_sprint := (sprint_toggle or Input.is_action_pressed("sprint") or input_strength > 0.94) and input_strength > 0.15 and stamina > 1.0
 	var movement_speed := (SPRINT_SPEED if wants_sprint else MOVE_SPEED) * input_strength
 	if wants_sprint:
 		stamina = maxf(0.0, stamina - STAMINA_DRAIN * delta)
@@ -180,23 +266,24 @@ func _physics_process(delta: float) -> void:
 		jump_requested = false
 		player.velocity.y -= 9.8 * delta
 	player.move_and_slide()
+	_update_camera_collision()
 	_update_character_locomotion(delta)
 	# Keep the camera's touch-controlled pitch; looking at the player every frame
 	# overwrote drag input and made the mobile camera feel unresponsive.
 
-func _input(event: InputEvent) -> void:
-	# Track each finger independently; releasing another finger must not cancel movement.
+func _unhandled_input(event: InputEvent) -> void:
+	# Handle touch after GUI controls so tapping buttons never hijacks look/move.
 	var viewport_size := get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			var joystick_zone := Rect2(Vector2(18.0, viewport_size.y - 350.0), Vector2(190.0, 170.0))
+			var joystick_zone := Rect2(Vector2(0.0, viewport_size.y * 0.42), Vector2(viewport_size.x * 0.40, viewport_size.y * 0.58))
 			if joystick_zone.has_point(event.position) and joy_touch_id == -1:
 				joy_touch_id = event.index
 				joy_active = true
-				joy_origin = joystick_center
+				joy_origin = joystick_center if joystick_center != Vector2.ZERO else event.position
 				joy_vector = ((event.position - joy_origin) / 62.0).limit_length(1.0)
 				_update_joystick_visual()
-			elif event.position.x >= viewport_size.x * 0.43 and event.position.y > 82.0 and event.position.y < viewport_size.y - 190.0 and touch_look_id == -1:
+			elif event.position.x >= viewport_size.x * 0.40 and touch_look_id == -1:
 				touch_look_id = event.index
 				last_look = event.position
 		else:
@@ -216,6 +303,27 @@ func _input(event: InputEvent) -> void:
 		elif event.index == joy_touch_id:
 			joy_vector = ((event.position - joy_origin) / 62.0).limit_length(1.0)
 			_update_joystick_visual()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.is_action_pressed("mine"):
+			_mine_resource()
+		elif event.is_action_pressed("forage"):
+			_forage()
+		elif event.is_action_pressed("drink"):
+			_drink()
+		elif event.is_action_pressed("build"):
+			_place_structure()
+		elif event.is_action_pressed("remove_structure"):
+			_remove_structure()
+		elif event.is_action_pressed("craft"):
+			_open_craft_menu()
+		elif event.is_action_pressed("rest"):
+			_rest_at_camp()
+		elif event.is_action_pressed("cycle_piece"):
+			_cycle_build_piece()
+		elif event.is_action_pressed("use_item"):
+			_use_healing_item()
+		elif event.is_action_pressed("dig"):
+			_dig_cave()
 
 func _setup_input() -> void:
 	_bind_key("move_forward", KEY_W)
@@ -228,6 +336,16 @@ func _setup_input() -> void:
 	_bind_key("move_right", KEY_RIGHT)
 	_bind_key("jump", KEY_SPACE)
 	_bind_key("sprint", KEY_SHIFT)
+	_bind_key("mine", KEY_E)
+	_bind_key("forage", KEY_F)
+	_bind_key("drink", KEY_Q)
+	_bind_key("build", KEY_B)
+	_bind_key("remove_structure", KEY_M)
+	_bind_key("craft", KEY_C)
+	_bind_key("rest", KEY_R)
+	_bind_key("cycle_piece", KEY_V)
+	_bind_key("use_item", KEY_G)
+	_bind_key("dig", KEY_X)
 
 func _bind_key(action: String, key: Key) -> void:
 	if not InputMap.has_action(action):
@@ -243,14 +361,14 @@ func _build_streaming_world() -> void:
 	world_streamer.region_size = 64.0
 	world_streamer.active_radius = 1
 	world_streamer.generation_budget = 1
-	world_streamer.configure(481516)
+	world_streamer.configure(active_seed)
 	add_child(world_streamer)
 
 func _build_edit_system() -> void:
 	edit_system = EarthforgeWorldEditSystem.new()
 	edit_system.name = "WorldEditSystem"
 	add_child(edit_system)
-	edit_system.configure(world_streamer, 481516)
+	edit_system.configure(world_streamer, active_seed)
 
 func _build_performance_governor() -> void:
 	performance_governor = EarthforgePerformanceGovernor.new()
@@ -368,7 +486,7 @@ func _update_weather_presentation(climate: Dictionary) -> void:
 # Outdoor surface height always comes from the streamed terrain generator so
 # gameplay placement and rendering cannot drift onto separate height formulas.
 func _height(x: float, z: float) -> float:
-	return EarthforgeTerrainRegion._height_base(x, z, 481516)
+	return EarthforgeTerrainRegion._height_base(x, z, active_seed)
 
 func _mat(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -422,6 +540,15 @@ func _build_player() -> void:
 	right_leg_pivot = _make_character_limb("RightLeg", Vector3(0.19, 0.58, 0.0), 0.52, 0.15, Color(0.18, 0.22, 0.20))
 	left_arm_pivot = _make_character_limb("LeftArm", Vector3(-0.48, 1.16, 0.0), 0.48, 0.13, Color(0.58, 0.32, 0.18))
 	right_arm_pivot = _make_character_limb("RightArm", Vector3(0.48, 1.16, 0.0), 0.48, 0.13, Color(0.58, 0.32, 0.18))
+	equipped_tool_mesh = MeshInstance3D.new()
+	var handle := BoxMesh.new()
+	handle.size = Vector3(0.08, 0.68, 0.08)
+	equipped_tool_mesh.mesh = handle
+	equipped_tool_mesh.position = Vector3(0.0, -0.44, -0.22)
+	equipped_tool_mesh.rotation.x = deg_to_rad(-52.0)
+	equipped_tool_mesh.material_override = _mat(Color(0.42, 0.31, 0.18))
+	equipped_tool_mesh.visible = false
+	right_arm_pivot.add_child(equipped_tool_mesh)
 	var pack := MeshInstance3D.new()
 	var pack_mesh := BoxMesh.new()
 	pack_mesh.size = Vector3(0.48, 0.58, 0.22)
@@ -429,7 +556,7 @@ func _build_player() -> void:
 	pack.position = Vector3(0.0, 1.02, 0.27)
 	pack.material_override = _mat(Color(0.16, 0.22, 0.16))
 	player.add_child(pack)
-	camera.position = Vector3(0.0, 1.10, 5.8)
+	camera.position = CAMERA_DEFAULT_OFFSET
 	camera.rotation.x = deg_to_rad(-13.0)
 	camera.current = true
 	camera.fov = 72.0
@@ -452,19 +579,47 @@ func _make_character_limb(node_name: String, pivot_position: Vector3, limb_lengt
 	player.add_child(pivot)
 	return pivot
 
+func _update_camera_collision() -> void:
+	if not is_instance_valid(camera_pivot) or not is_instance_valid(camera) or not is_inside_tree():
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var origin := camera_pivot.global_position
+	var desired_world := camera_pivot.to_global(CAMERA_DEFAULT_OFFSET)
+	var query := PhysicsRayQueryParameters3D.create(origin, desired_world)
+	query.exclude = [player.get_rid()]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		camera.position = camera.position.lerp(CAMERA_DEFAULT_OFFSET, 0.30)
+	else:
+		var hit_pos: Vector3 = hit["position"]
+		var local_hit := camera_pivot.to_local(hit_pos)
+		var pulled := local_hit.normalized() * maxf(1.2, local_hit.length() - 0.35)
+		camera.position = camera.position.lerp(pulled, 0.55)
+
 func _update_character_locomotion(delta: float) -> void:
 	if not is_instance_valid(left_leg_pivot) or not is_instance_valid(right_leg_pivot):
 		return
 	var horizontal_speed := Vector2(player.velocity.x, player.velocity.z).length()
-	var moving := player.is_on_floor() and horizontal_speed > 0.18
+	var grounded := player.is_on_floor()
+	var moving := grounded and horizontal_speed > 0.18
 	if moving:
 		walk_phase = fposmod(walk_phase + delta * (9.0 if horizontal_speed < SPRINT_SPEED * 0.9 else 13.0), TAU)
+	else:
+		idle_phase = fposmod(idle_phase + delta * 2.1, TAU)
 	var swing := sin(walk_phase) * (0.62 if moving else 0.0)
 	var arm_swing := sin(walk_phase + PI) * (0.48 if moving else 0.0)
+	if not grounded:
+		swing = 0.28
+		arm_swing = -0.35
+	var breathe := sin(idle_phase) * 0.035
 	left_leg_pivot.rotation.x = lerpf(left_leg_pivot.rotation.x, swing, minf(delta * 12.0, 1.0))
-	right_leg_pivot.rotation.x = lerpf(right_leg_pivot.rotation.x, -swing, minf(delta * 12.0, 1.0))
-	left_arm_pivot.rotation.x = lerpf(left_arm_pivot.rotation.x, arm_swing, minf(delta * 10.0, 1.0))
-	right_arm_pivot.rotation.x = lerpf(right_arm_pivot.rotation.x, -arm_swing, minf(delta * 10.0, 1.0))
+	right_leg_pivot.rotation.x = lerpf(right_leg_pivot.rotation.x, -swing if grounded else -0.18, minf(delta * 12.0, 1.0))
+	left_arm_pivot.rotation.x = lerpf(left_arm_pivot.rotation.x, arm_swing if grounded else -0.35, minf(delta * 10.0, 1.0))
+	right_arm_pivot.rotation.x = lerpf(right_arm_pivot.rotation.x, -arm_swing if grounded else -0.35, minf(delta * 10.0, 1.0))
+	left_arm_pivot.rotation.z = lerpf(left_arm_pivot.rotation.z, -0.06 + breathe, minf(delta * 6.0, 1.0))
+	right_arm_pivot.rotation.z = lerpf(right_arm_pivot.rotation.z, 0.06 - breathe, minf(delta * 6.0, 1.0))
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -518,8 +673,9 @@ func _build_hud() -> void:
 	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	knob.add_theme_stylebox_override("panel", _joystick_style(Color(0.55, 0.68, 0.52, 0.78), Color(0.92, 0.96, 0.86, 0.9)))
 	pad.add_child(knob)
+	joystick_pad = pad
 	joystick_knob = knob
-	joystick_center = Vector2(108, get_viewport().get_visible_rect().size.y - 260)
+	_update_joystick_center()
 	var control_hint := Label.new()
 	control_hint.text = "LEFT THUMB: MOVE     RIGHT THUMB: LOOK / ROTATE     JUMP: RIGHT"
 	control_hint.anchor_left = 0.5
@@ -602,18 +758,51 @@ func _build_hud() -> void:
 	world_menu.name = "WorldSelectionMenu"
 	world_menu.id_pressed.connect(_on_world_menu_selected)
 	layer.add_child(world_menu)
-	# Compact four-column touch action grid. The previous 595 px-wide layout
-	# placed several controls outside narrow phone screens.
+	craft_menu = PopupMenu.new()
+	craft_menu.name = "CraftMenu"
+	craft_menu.id_pressed.connect(_on_craft_menu_selected)
+	layer.add_child(craft_menu)
+	# Compact non-overlapping right-side thumb grid including dedicated JUMP button.
+	_make_action_button(layer, "JUMP", Vector2(-310, -216), Vector2(-156, -170), func(): jump_requested = true)
+	piece_button = _make_action_button(layer, _piece_button_label(), Vector2(-154, -216), Vector2(-2, -170), _cycle_build_piece)
+	_make_action_button(layer, "SPRINT", Vector2(-310, -166), Vector2(-234, -120), _toggle_sprint)
 	_make_action_button(layer, "DIG", Vector2(-232, -166), Vector2(-156, -120), _dig_cave)
 	_make_action_button(layer, "MINE", Vector2(-154, -166), Vector2(-78, -120), _mine_resource)
 	_make_action_button(layer, "BUILD", Vector2(-76, -166), Vector2(-2, -120), _place_structure)
-	_make_action_button(layer, "SPRINT", Vector2(-310, -116), Vector2(-234, -70), _toggle_sprint)
-	_make_action_button(layer, "REMOVE", Vector2(-232, -116), Vector2(-156, -70), _remove_structure)
-	_make_action_button(layer, "CRAFT", Vector2(-154, -116), Vector2(-78, -70), _craft_tool)
-	_make_action_button(layer, "FORAGE", Vector2(-76, -116), Vector2(-2, -70), _forage)
-	_make_action_button(layer, "DRINK", Vector2(-310, -66), Vector2(-234, -20), _drink)
-	_make_action_button(layer, "REST", Vector2(-232, -66), Vector2(-156, -20), _rest_at_camp)
-	_make_action_button(layer, "BLENDER", Vector2(-154, -66), Vector2(-78, -20), _export_blender_snapshot)
+	_make_action_button(layer, "REMOVE", Vector2(-310, -116), Vector2(-234, -70), _remove_structure)
+	_make_action_button(layer, "CRAFT", Vector2(-232, -116), Vector2(-156, -70), _open_craft_menu)
+	_make_action_button(layer, "FORAGE", Vector2(-154, -116), Vector2(-78, -70), _forage)
+	_make_action_button(layer, "USE", Vector2(-76, -116), Vector2(-2, -70), _use_healing_item)
+	_make_action_button(layer, "DRINK", Vector2(-310, -66), Vector2(-156, -20), _drink)
+	_make_action_button(layer, "REST", Vector2(-154, -66), Vector2(-2, -20), _rest_at_camp)
+	death_overlay = PanelContainer.new()
+	death_overlay.name = "DeathOverlay"
+	death_overlay.visible = false
+	death_overlay.anchor_left = 0.5
+	death_overlay.anchor_right = 0.5
+	death_overlay.anchor_top = 0.5
+	death_overlay.anchor_bottom = 0.5
+	death_overlay.offset_left = -190
+	death_overlay.offset_right = 190
+	death_overlay.offset_top = -80
+	death_overlay.offset_bottom = 80
+	var death_box := VBoxContainer.new()
+	death_label = Label.new()
+	death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	death_label.text = "YOU FELL"
+	death_label.add_theme_font_size_override("font_size", 22)
+	death_box.add_child(death_label)
+	var respawn_button := Button.new()
+	respawn_button.text = "RESPAWN"
+	respawn_button.custom_minimum_size = Vector2(200, 48)
+	respawn_button.pressed.connect(_respawn_player)
+	death_box.add_child(respawn_button)
+	death_overlay.add_child(death_box)
+	layer.add_child(death_overlay)
+
+func _update_joystick_center() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	joystick_center = Vector2(108.0, vp.y - 260.0)
 
 func _joystick_style(fill: Color, border_color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -656,26 +845,58 @@ func _toggle_sprint() -> void:
 func _rest_at_camp() -> void:
 	if not is_instance_valid(player):
 		return
-	if player.global_position.y < 0.0:
+	if player.global_position.y < EarthforgeTerrainRegion.river_level(player.global_position.z) - 0.35:
 		hint_label.text = "Find a safe, dry place before resting."
 		return
-	hunger = maxf(0.0, hunger - 4.0)
-	thirst = maxf(0.0, thirst - 6.0)
+	var fire_bonus := 16.0 if _near_campfire else 0.0
+	hunger = maxf(0.0, hunger - (2.5 if _near_campfire else 4.0))
+	thirst = maxf(0.0, thirst - (3.5 if _near_campfire else 6.0))
 	stamina = 100.0
-	warmth = minf(100.0, warmth + 18.0)
+	warmth = minf(100.0, warmth + 18.0 + fire_bonus)
+	if survival_model != null:
+		survival_model.rest(30.0)
+		survival_model.body_temperature = minf(37.2, survival_model.body_temperature + (1.2 if _near_campfire else 0.4))
+		if _near_campfire:
+			health = minf(100.0, health + 12.0)
+			survival_model.health = health
 	progression.record_event("rest", 1)
-	hint_label.text = "You caught your breath and recovered some warmth."
+	hint_label.text = "Rested by the campfire and recovered warmth." if _near_campfire else "You caught your breath and recovered some warmth."
 
 func _forage() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(edit_system):
 		return
-	var gathered := edit_system.harvest_nearest(player.global_position, 5.0, "herb")
-	if gathered.begins_with("herb "):
+	var result := edit_system.harvest_nearest_detailed(player.global_position, 5.0, "herb")
+	if bool(result.get("ok", false)):
 		hunger = minf(100.0, hunger + 24.0)
+		health = minf(100.0, health + 5.0)
+		if survival_model != null:
+			survival_model.eat(24.0)
+			survival_model.health = health
 		progression.record_event("forage", 1)
-		hint_label.text = "Foraged edible wild herbs. " + gathered
+		progression.record_event("harvest", 1)
+		hint_label.text = "Foraged wild herbs. " + String(result.get("message", ""))
 	else:
 		hint_label.text = "Move close to a visible green herb and forage."
+
+func _use_healing_item() -> void:
+	if not is_instance_valid(edit_system):
+		return
+	if edit_system.use_salve():
+		health = minf(100.0, health + 30.0)
+		hunger = minf(100.0, hunger + 15.0)
+		if survival_model != null:
+			survival_model.health = health
+			survival_model.eat(15.0)
+		hint_label.text = "Applied Herbal Salve (+30 HP, +15 FOOD)."
+	elif edit_system.consume_herb():
+		hunger = minf(100.0, hunger + 22.0)
+		health = minf(100.0, health + 8.0)
+		if survival_model != null:
+			survival_model.health = health
+			survival_model.eat(22.0)
+		hint_label.text = "Ate wild herb (+22 FOOD, +8 HP)."
+	else:
+		hint_label.text = "No herbs or salves. Forage green herbs first."
 
 func _river_guidance() -> String:
 	if not is_instance_valid(player):
@@ -694,9 +915,13 @@ func _drink() -> void:
 	var river_distance := absf(player.global_position.x - river_center_x)
 	var ground := world_streamer.surface_height_at(player.global_position)
 	if not is_nan(ground) and river_distance <= 6.5 and player.global_position.y <= ground + 2.2:
-		thirst = minf(100.0, thirst + 35.0)
+		var purified := _near_campfire
+		thirst = minf(100.0, thirst + (45.0 if purified else 35.0))
+		if survival_model != null:
+			survival_model.drink(45.0 if purified else 35.0, 0.0 if purified else 18.0)
+			health = survival_model.health
 		progression.record_event("drink", 1)
-		hint_label.text = "You drank from the river. Untreated water may carry risk."
+		hint_label.text = "Drank boiled river water (clean)." if purified else "Drank untreated river water (slight risk). Boil near a campfire."
 	else:
 		hint_label.text = "Move to the riverbank before drinking."
 
@@ -789,44 +1014,119 @@ func _make_action_button(layer: CanvasLayer, caption: String, top_left: Vector2,
 	layer.add_child(button)
 	return button
 
+func _selected_piece() -> String:
+	return String(EarthforgeWorldEditSystem.BUILD_PIECES[posmod(selected_piece_index, EarthforgeWorldEditSystem.BUILD_PIECES.size())])
+
+func _piece_button_label() -> String:
+	return "PIECE: " + _selected_piece().left(5).to_upper()
+
+func _cycle_build_piece() -> void:
+	selected_piece_index = posmod(selected_piece_index + 1, EarthforgeWorldEditSystem.BUILD_PIECES.size())
+	if is_instance_valid(piece_button):
+		piece_button.text = _piece_button_label()
+	var piece := _selected_piece()
+	var cost := EarthforgeWorldEditSystem.structure_cost(piece)
+	hint_label.text = "Selected %s (%s)." % [piece.capitalize(), JSON.stringify(cost)]
+
 func _mine_resource() -> void:
 	if not is_instance_valid(edit_system) or not is_instance_valid(player):
 		return
-	var result := edit_system.harvest_nearest(player.global_position)
-	if not result.is_empty():
+	var result := edit_system.harvest_nearest_detailed(player.global_position)
+	if bool(result.get("ok", false)):
 		progression.record_event("harvest", 1)
-		hint_label.text = "Collected " + result
+		hint_label.text = "Collected " + String(result.get("message", ""))
 	else:
-		hint_label.text = "No resource node nearby. Move closer."
+		var message := String(result.get("message", ""))
+		hint_label.text = message if not message.is_empty() else "No resource node nearby. Move closer."
 
 func _place_structure() -> void:
 	if not is_instance_valid(edit_system) or not is_instance_valid(player):
 		return
 	var forward := -camera.global_transform.basis.z
-	var target := player.global_position + Vector3(forward.x, 0.0, forward.z).normalized() * 4.0
-	if edit_system.place_structure(target):
+	var flat := Vector3(forward.x, 0.0, forward.z).normalized()
+	var target := player.global_position + flat * 4.0
+	var piece := _selected_piece()
+	var result := edit_system.place_structure_detailed(target, piece, camera_yaw)
+	if bool(result.get("ok", false)):
 		progression.record_event("build", 1)
-		hint_label.text = "Wood foundation placed and saved."
-	else:
-		hint_label.text = "Cannot build outside a loaded region."
+	hint_label.text = String(result.get("message", "Could not build here."))
 
 func _remove_structure() -> void:
 	if not is_instance_valid(edit_system) or not is_instance_valid(player):
 		return
 	if edit_system.remove_nearest_structure(player.global_position + (-camera.global_transform.basis.z) * 3.0):
-		hint_label.text = "Nearest structure removed and saved."
+		hint_label.text = "Structure dismantled (partial materials refunded)."
 	else:
 		hint_label.text = "No placed structure close enough."
 
 func _craft_tool() -> void:
-	if not is_instance_valid(edit_system):
-		return
-	if edit_system.craft_pickaxe():
-		progression.record_event("craft", 1)
-		hint_label.text = "Pickaxe crafted. 100% durability."
-	else:
-		hint_label.text = "Pickaxe needs 3 wood and 2 stone."
+	_open_craft_menu()
 
+func _open_craft_menu() -> void:
+	if not is_instance_valid(craft_menu) or not is_instance_valid(edit_system):
+		return
+	craft_menu.clear()
+	craft_menu_recipes.clear()
+	var idx := 1
+	for recipe_id in EarthforgeWorldEditSystem.CRAFT_RECIPES.keys():
+		var recipe: Dictionary = EarthforgeWorldEditSystem.CRAFT_RECIPES[recipe_id]
+		var affordable := edit_system.can_afford(recipe["costs"])
+		var label := String(recipe["label"]) + ("" if affordable else "  [need mats]")
+		craft_menu.add_item(label, idx)
+		craft_menu.set_item_disabled(craft_menu.item_count - 1, not affordable)
+		craft_menu_recipes[idx] = String(recipe_id)
+		idx += 1
+	craft_menu.popup(Rect2i(Vector2i(get_viewport().get_visible_rect().size * 0.5) - Vector2i(140, 90), Vector2i(280, 180)))
+
+func _on_craft_menu_selected(id: int) -> void:
+	if not craft_menu_recipes.has(id) or not is_instance_valid(edit_system):
+		return
+	var recipe_id := String(craft_menu_recipes[id])
+	var result := edit_system.craft_recipe(recipe_id)
+	if bool(result.get("ok", false)):
+		progression.record_event("craft", 1)
+	hint_label.text = String(result.get("message", "Could not craft."))
+
+func _on_survival_condition_changed(condition: String, active: bool) -> void:
+	if active:
+		_last_condition_warning = "Condition: " + condition.replace("_", " ").to_upper()
+	elif _last_condition_warning.contains(condition.replace("_", " ").to_upper()):
+		_last_condition_warning = ""
+
+func _on_milestone_unlocked(title: String) -> void:
+	_milestone_banner_text = "MILESTONE UNLOCKED: " + title
+	_milestone_banner_timer = 5.0
+
+func _on_player_died(cause: String) -> void:
+	if is_instance_valid(death_overlay):
+		death_overlay.visible = true
+	if is_instance_valid(death_label):
+		death_label.text = "YOU FELL (%s)" % cause.replace("_", " ").to_upper()
+
+func _respawn_player() -> void:
+	if survival_model == null or not is_instance_valid(player):
+		return
+	survival_model.alive = true
+	survival_model.health = 100.0
+	survival_model.hunger = 80.0
+	survival_model.hydration = 80.0
+	survival_model.stamina = 100.0
+	survival_model.body_temperature = 37.0
+	health = 100.0
+	hunger = 80.0
+	thirst = 80.0
+	stamina = 100.0
+	warmth = 80.0
+	_last_condition_warning = ""
+	var ground := world_streamer.surface_height_at(player.global_position) if is_instance_valid(world_streamer) else NAN
+	if not is_nan(ground):
+		player.global_position.y = ground + 0.25
+	player.velocity = Vector3.ZERO
+	if is_instance_valid(death_overlay):
+		death_overlay.visible = false
+	if is_instance_valid(hint_label):
+		hint_label.text = "Respawned safely. Your world and supplies remain intact."
+	_save_world_state()
 
 func _open_world_menu() -> void:
 	if not is_instance_valid(world_menu) or not is_instance_valid(world_streamer):
@@ -834,6 +1134,7 @@ func _open_world_menu() -> void:
 	world_menu.clear()
 	world_menu_slots.clear()
 	world_menu.add_item("＋  Create new world", 1)
+	world_menu.add_item("Export 3D snapshot (Blender)", 3)
 	world_menu.add_separator()
 	var slots := world_streamer._delta_store.list_save_slots()
 	var menu_id := 100
@@ -849,11 +1150,14 @@ func _open_world_menu() -> void:
 		world_menu.add_item(display_name + active_mark, menu_id)
 		world_menu_slots[menu_id] = slot_id
 		menu_id += 1
-	world_menu.popup(Rect2i(Vector2i(get_viewport().get_visible_rect().size * 0.5) - Vector2i(150, 120), Vector2i(300, 240)))
+	world_menu.popup(Rect2i(Vector2i(get_viewport().get_visible_rect().size * 0.5) - Vector2i(150, 120), Vector2i(300, 260)))
 
 func _on_world_menu_selected(id: int) -> void:
 	if id == 1:
 		_create_new_world()
+		return
+	if id == 3:
+		_export_blender_snapshot()
 		return
 	if not world_menu_slots.has(id):
 		return
@@ -893,9 +1197,9 @@ func _create_new_world() -> void:
 func _active_world_id() -> String:
 	return world_streamer._delta_store.world_id if is_instance_valid(world_streamer) and is_instance_valid(world_streamer._delta_store) else "survival_01"
 
-func _ensure_world_metadata() -> void:
+func _ensure_world_metadata() -> int:
 	if not is_instance_valid(world_streamer):
-		return
+		return 481516
 	var store := world_streamer._delta_store
 	var metadata := store.load_world_metadata(_active_world_id())
 	if metadata.is_empty():
@@ -904,8 +1208,10 @@ func _ensure_world_metadata() -> void:
 			"world_seed": 481516,
 			"world_type": "survival"
 		})
-	else:
-		world_streamer.configure(int(metadata.get("world_seed", 481516)))
+		return 481516
+	var seed_value := int(metadata.get("world_seed", 481516))
+	world_streamer.configure(seed_value)
+	return seed_value
 
 func _save_world_state() -> bool:
 	if not spawn_ready or not is_instance_valid(world_streamer) or not is_instance_valid(player):
@@ -934,14 +1240,19 @@ func _save_world_state() -> bool:
 	state["world_day"] = world_day
 	if is_instance_valid(climate_system):
 		state["climate"] = climate_system.export_state()
+	state["health"] = health
 	state["hunger"] = hunger
 	state["thirst"] = thirst
 	state["warmth"] = warmth
 	state["stamina"] = stamina
+	state["selected_piece_index"] = selected_piece_index
+	if survival_model != null:
+		state["body_temperature"] = survival_model.body_temperature
 	if is_instance_valid(progression):
 		state["progression"] = progression.export_state()
 	state["player_position"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	state["player_rotation_y"] = player.rotation.y
+	state["camera_yaw"] = camera_yaw
 	state["camera_rotation_x"] = camera.rotation.x
 	if not store.save_world_state(slot_id, state):
 		push_warning("EARTHFORGE: player/world snapshot could not be saved")
@@ -954,7 +1265,8 @@ func _load_world_state() -> void:
 	var state := world_streamer._delta_store.load_world_state(_active_world_id())
 	if state.is_empty():
 		return
-	var saved_seed := int(state.get("world_seed", 481516))
+	var saved_seed := int(state.get("world_seed", active_seed))
+	active_seed = saved_seed
 	world_streamer.configure(saved_seed)
 	if is_instance_valid(climate_system):
 		climate_system.configure(saved_seed, int(state.get("world_day", 0)))
@@ -962,17 +1274,26 @@ func _load_world_state() -> void:
 	world_day = maxi(0, int(state.get("world_day", 0)))
 	if is_instance_valid(climate_system):
 		climate_system.import_state(state.get("climate", {}), world_day)
+	health = clampf(float(state.get("health", health)), 0.0, 100.0)
 	hunger = clampf(float(state.get("hunger", hunger)), 0.0, 100.0)
 	thirst = clampf(float(state.get("thirst", thirst)), 0.0, 100.0)
 	warmth = clampf(float(state.get("warmth", warmth)), 0.0, 100.0)
 	stamina = clampf(float(state.get("stamina", stamina)), 0.0, 100.0)
+	selected_piece_index = posmod(int(state.get("selected_piece_index", 0)), EarthforgeWorldEditSystem.BUILD_PIECES.size())
+	if survival_model != null:
+		survival_model.health = health
+		survival_model.hunger = hunger
+		survival_model.hydration = thirst
+		survival_model.stamina = stamina
+		survival_model.body_temperature = clampf(float(state.get("body_temperature", 37.0)), 30.0, 40.0)
+		survival_model.alive = health > 0.0
 	if is_instance_valid(progression):
 		progression.import_state(state.get("progression", {}))
 	var saved_position = state.get("player_position", [])
 	if saved_position is Array and saved_position.size() == 3:
 		player.position = Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
 	player.rotation.y = float(state.get("player_rotation_y", player.rotation.y))
-	camera_yaw = player.rotation.y
+	camera_yaw = float(state.get("camera_yaw", player.rotation.y))
 	_sync_camera_pivot()
 	camera.rotation.x = clampf(float(state.get("camera_rotation_x", camera.rotation.x)), -1.05, 0.65)
 

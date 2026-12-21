@@ -43,6 +43,17 @@ func _is_river_corridor(position: Vector3) -> bool:
 	var river_x := EarthforgeTerrainRegion.river_center_x(position.z)
 	return absf(position.x - river_x) < 8.0
 
+func get_animal_count() -> int:
+	return _agents.size()
+
+func nearest_animal_distance(world_position: Vector3) -> float:
+	var best := INF
+	for agent in _agents:
+		var animal: Node3D = agent["node"]
+		if is_instance_valid(animal):
+			best = minf(best, animal.global_position.distance_to(world_position))
+	return best
+
 func _make_animal(species: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	root.name = String(species["name"])
@@ -108,9 +119,23 @@ func _process(delta: float) -> void:
 			var distance := _rng.randf_range(5.0, 13.0)
 			goal = animal.global_position + Vector3(cos(angle) * distance, 0.0, sin(angle) * distance)
 			if _is_river_corridor(goal):
-				var river_x := -22.0 + sin(goal.z * 0.018) * 2.8
+				var river_x := EarthforgeTerrainRegion.river_center_x(goal.z)
 				goal.x += 12.0 if goal.x < river_x else -12.0
 			wait = _rng.randf_range(2.0, 6.0)
+		# Keep the ecosystem populated near a roaming player instead of stranding animals behind.
+		if is_instance_valid(player) and animal.global_position.distance_to(player.global_position) > 85.0:
+			var respawn_angle := _rng.randf_range(0.0, TAU)
+			var respawn_dist := _rng.randf_range(24.0, 44.0)
+			var candidate := player.global_position + Vector3(cos(respawn_angle) * respawn_dist, 0.0, sin(respawn_angle) * respawn_dist)
+			if _is_river_corridor(candidate):
+				candidate.x += 14.0 if candidate.x < EarthforgeTerrainRegion.river_center_x(candidate.z) else -14.0
+			var candidate_ground: float = float(streamer.surface_height_at(candidate))
+			if not is_nan(candidate_ground):
+				animal.global_position = Vector3(candidate.x, candidate_ground, candidate.z)
+				goal = animal.global_position
+				agent["goal"] = goal
+				agent["wait"] = _rng.randf_range(1.0, 3.0)
+				continue
 		var direction := goal - animal.global_position
 		direction.y = 0.0
 		if direction.length_squared() > 0.04:
@@ -119,7 +144,13 @@ func _process(delta: float) -> void:
 			var next_position := animal.global_position + movement
 			var ground: float = float(streamer.surface_height_at(next_position))
 			if not is_nan(ground):
-				animal.global_position = Vector3(next_position.x, ground, next_position.z)
+				var phase := fposmod(float(agent["phase"]) + step * (9.0 if fleeing else 4.8), TAU)
+				agent["phase"] = phase
+				var stride_bob := absf(sin(phase)) * (0.10 if fleeing else 0.05)
+				animal.global_position = Vector3(next_position.x, ground + stride_bob, next_position.z)
 				animal.rotation.y = lerp_angle(animal.rotation.y, atan2(-direction.x, -direction.z), minf(step * 4.0, 1.0))
+				animal.rotation.z = sin(phase) * (0.06 if fleeing else 0.03)
+		else:
+			animal.rotation.z = move_toward(animal.rotation.z, 0.0, step * 0.4)
 		agent["goal"] = goal
 		agent["wait"] = wait

@@ -61,6 +61,9 @@ jobs:
       - name: Run terrain, cave and graphics regression tests
         run: godot --headless --path . --script res://tests/terrain_graphics_test.gd
 
+      - name: Run gameplay loop regression tests
+        run: godot --headless --path . --script res://tests/gameplay_loop_test.gd
+
       - name: Set monotonically increasing Android version code
         run: |
           set -euo pipefail

@@ -34,6 +34,38 @@ static func river_center_x(z: float) -> float:
 static func river_level(z: float) -> float:
 	return 0.9 + sin(z * 0.021) * 0.35 + sin(z * 0.047 + 1.3) * 0.18
 
+static func biome_at(wx: float, wz: float, seed_value: int) -> String:
+	if absf(wx - river_center_x(wz)) <= RIVER_HALF_WIDTH + 3.5:
+		return "RIVERBANK"
+	var elevation := _height_base(wx, wz, seed_value)
+	if elevation >= 15.5:
+		return "ALPINE"
+	if elevation >= 10.5:
+		return "HIGHLANDS"
+	var grove := _fbm(wx * 0.018, wz * 0.018, seed_value, 2, 73.0) * 1.5 + 0.48
+	if grove >= 0.42:
+		return "FOREST"
+	return "MEADOW"
+
+static func ambient_celsius_for_biome(biome: String, season_index: int, daylight: float, weather_index: int) -> float:
+	var base := 16.0
+	match season_index:
+		0: base = 15.0 # Spring
+		1: base = 24.0 # Summer
+		2: base = 12.0 # Autumn
+		3: base = 2.0  # Winter
+	match biome:
+		"RIVERBANK": base -= 1.5
+		"FOREST": base -= 1.0
+		"HIGHLANDS": base -= 4.5
+		"ALPINE": base -= 9.0
+	base += lerpf(-6.5, 4.5, clampf(daylight, 0.0, 1.0))
+	match weather_index:
+		1: base -= 1.5 # Overcast
+		2: base -= 4.0 # Rain
+		3: base -= 2.5 # Fog
+	return base
+
 static func _hash_noise_seed(x: float, z: float, seed_value: int, salt: float) -> float:
 	var v := sin((x + float(seed_value % 997)) * 0.071 + salt) * cos((z - float(seed_value % 613)) * 0.063 - salt * 0.7)
 	var r := sin((x + z) * 0.019 + salt * 2.1)
