@@ -9,6 +9,37 @@ var _structures: Dictionary = {}
 var _resource_nodes: Dictionary = {}
 var _harvested: Dictionary = {}
 var _seed := 481516
+var _regrowth_timer := 0.0
+const RESOURCE_REGROW_SECONDS := 300.0
+
+func _process(delta: float) -> void:
+	_regrowth_timer += delta
+	if _regrowth_timer < 10.0:
+		return
+	_regrowth_timer = 0.0
+	if not is_instance_valid(streamer):
+		return
+	var now := Time.get_unix_time_from_system()
+	for region_id in _harvested.keys():
+		var parts: PackedStringArray = String(region_id).split(",")
+		if parts.size() != 2:
+			continue
+		var key := Vector2i(int(parts[0]), int(parts[1]))
+		if not streamer._regions.has(key):
+			continue
+		var records: Dictionary = _harvested[region_id].duplicate(true)
+		var changed := false
+		for node_id in records.keys():
+			var harvested_at = records[node_id]
+			if harvested_at is float or harvested_at is int:
+				if now - float(harvested_at) >= RESOURCE_REGROW_SECONDS:
+					records.erase(node_id)
+					changed = true
+		if changed:
+			_harvested[region_id] = records
+			streamer._delta_store.mark_dirty(key, "resources", "harvested", records)
+			streamer._delta_store.save_region(key)
+			_on_region_entered(key)
 
 func _slot_id() -> String:
 	return streamer._delta_store.world_id if is_instance_valid(streamer) and is_instance_valid(streamer._delta_store) else "survival_01"
@@ -123,7 +154,7 @@ func harvest_nearest(world_position: Vector3, max_distance: float = 5.0, require
 	var amount := 2 if best_type == "stone" and has_pickaxe else 1
 	var region_id := _region_id(best_key)
 	var harvested: Dictionary = _harvested.get(region_id, {}).duplicate(true)
-	harvested[best_id] = true
+	harvested[best_id] = Time.get_unix_time_from_system()
 	streamer._delta_store.mark_dirty(best_key, "resources", "harvested", harvested)
 	if not streamer._delta_store.save_region(best_key):
 		streamer._delta_store.mark_dirty(best_key, "resources", "harvested", _harvested.get(region_id, {}))
@@ -189,7 +220,7 @@ func _on_region_entered(key: Vector2i) -> void:
 		var local_z := rng.randf_range(7.0, streamer.region_size - 7.0)
 		var resource_type: String = str(["wood", "stone", "ore", "herb", "herb", "herb"][i])
 		var node_id := "%d_%d_resource_%d" % [key.x, key.y, i]
-		if _harvested[id].has(node_id):
+		if _harvested[id].has(node_id) or _resource_nodes.has(node_id):
 			continue
 		var node := MeshInstance3D.new()
 		node.name = node_id
