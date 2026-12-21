@@ -80,8 +80,17 @@ var _milestone_banner_text := ""
 var _last_condition_warning := ""
 var _is_sheltered := false
 var _near_campfire := false
+var action_buttons: Array[Button] = []
+var control_button_size := 58.0
+var control_button_opacity := 0.78
+var control_buttons_left := false
+var control_settings_dialog: AcceptDialog
+var control_size_slider: HSlider
+var control_opacity_slider: HSlider
+
 
 func _ready() -> void:
+	_load_control_settings()
 	_setup_input()
 	_build_environment()
 	_build_streaming_world()
@@ -762,19 +771,33 @@ func _build_hud() -> void:
 	craft_menu.name = "CraftMenu"
 	craft_menu.id_pressed.connect(_on_craft_menu_selected)
 	layer.add_child(craft_menu)
-	# Compact non-overlapping right-side thumb grid including dedicated JUMP button.
-	_make_action_button(layer, "JUMP", Vector2(-310, -216), Vector2(-156, -170), func(): jump_requested = true)
-	piece_button = _make_action_button(layer, _piece_button_label(), Vector2(-154, -216), Vector2(-2, -170), _cycle_build_piece)
-	_make_action_button(layer, "SPRINT", Vector2(-310, -166), Vector2(-234, -120), _toggle_sprint)
-	_make_action_button(layer, "DIG", Vector2(-232, -166), Vector2(-156, -120), _dig_cave)
-	_make_action_button(layer, "MINE", Vector2(-154, -166), Vector2(-78, -120), _mine_resource)
-	_make_action_button(layer, "BUILD", Vector2(-76, -166), Vector2(-2, -120), _place_structure)
-	_make_action_button(layer, "REMOVE", Vector2(-310, -116), Vector2(-234, -70), _remove_structure)
-	_make_action_button(layer, "CRAFT", Vector2(-232, -116), Vector2(-156, -70), _open_craft_menu)
-	_make_action_button(layer, "FORAGE", Vector2(-154, -116), Vector2(-78, -70), _forage)
-	_make_action_button(layer, "USE", Vector2(-76, -116), Vector2(-2, -70), _use_healing_item)
-	_make_action_button(layer, "DRINK", Vector2(-310, -66), Vector2(-156, -20), _drink)
-	_make_action_button(layer, "REST", Vector2(-154, -66), Vector2(-2, -20), _rest_at_camp)
+	# PUBG/Free Fire-inspired circular action cluster. Button geometry is generated
+	# from one size setting so controls never overlap when users resize them.
+	_make_action_button(layer, "JUMP", Vector2.ZERO, Vector2.ZERO, func(): jump_requested = true)
+	piece_button = _make_action_button(layer, "PIECE", Vector2.ZERO, Vector2.ZERO, _cycle_build_piece)
+	_make_action_button(layer, "SPRINT", Vector2.ZERO, Vector2.ZERO, _toggle_sprint)
+	_make_action_button(layer, "DIG", Vector2.ZERO, Vector2.ZERO, _dig_cave)
+	_make_action_button(layer, "MINE", Vector2.ZERO, Vector2.ZERO, _mine_resource)
+	_make_action_button(layer, "BUILD", Vector2.ZERO, Vector2.ZERO, _place_structure)
+	_make_action_button(layer, "REMOVE", Vector2.ZERO, Vector2.ZERO, _remove_structure)
+	_make_action_button(layer, "CRAFT", Vector2.ZERO, Vector2.ZERO, _open_craft_menu)
+	_make_action_button(layer, "FORAGE", Vector2.ZERO, Vector2.ZERO, _forage)
+	_make_action_button(layer, "USE", Vector2.ZERO, Vector2.ZERO, _use_healing_item)
+	_make_action_button(layer, "DRINK", Vector2.ZERO, Vector2.ZERO, _drink)
+	_make_action_button(layer, "REST", Vector2.ZERO, Vector2.ZERO, _rest_at_camp)
+	_apply_action_button_layout()
+	var controls_settings := Button.new()
+	controls_settings.name = "ControlsSettingsButton"
+	controls_settings.text = "CONTROLS"
+	controls_settings.anchor_left = 1.0
+	controls_settings.anchor_right = 1.0
+	controls_settings.offset_left = -174
+	controls_settings.offset_right = -20
+	controls_settings.offset_top = 204
+	controls_settings.offset_bottom = 256
+	controls_settings.pressed.connect(_open_control_settings)
+	layer.add_child(controls_settings)
+	_build_control_settings_dialog(layer)
 	death_overlay = PanelContainer.new()
 	death_overlay.name = "DeathOverlay"
 	death_overlay.visible = false
@@ -999,20 +1022,145 @@ func _dig_cave() -> void:
 	else:
 		hint_label.text = "No loaded region here yet. Explore and try again."
 
-func _make_action_button(layer: CanvasLayer, caption: String, top_left: Vector2, bottom_right: Vector2, action: Callable) -> Button:
+func _make_action_button(layer: CanvasLayer, caption: String, _top_left: Vector2, _bottom_right: Vector2, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.anchor_left = 1.0
-	button.anchor_right = 1.0
-	button.anchor_top = 1.0
-	button.anchor_bottom = 1.0
-	button.offset_left = top_left.x
-	button.offset_right = bottom_right.x
-	button.offset_top = top_left.y
-	button.offset_bottom = bottom_right.y
+	button.name = "Action_" + caption.replace(" ", "")
+	button.add_theme_font_size_override("font_size", 10)
+	button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 	button.pressed.connect(action)
 	layer.add_child(button)
+	action_buttons.append(button)
+	_style_action_button(button)
 	return button
+
+func _style_action_button(button: Button) -> void:
+	var fill := Color(0.055, 0.085, 0.105, control_button_opacity)
+	var edge := Color(0.80, 0.91, 0.78, minf(1.0, control_button_opacity + 0.18))
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = fill if state != "pressed" else fill.lightened(0.20)
+		style.border_color = edge
+		style.set_border_width_all(2)
+		style.corner_radius_top_left = 96
+		style.corner_radius_top_right = 96
+		style.corner_radius_bottom_left = 96
+		style.corner_radius_bottom_right = 96
+		style.content_margin_left = 2.0
+		style.content_margin_right = 2.0
+		style.content_margin_top = 2.0
+		style.content_margin_bottom = 2.0
+		button.add_theme_stylebox_override(state, style)
+
+func _apply_action_button_layout() -> void:
+	var diameter := control_button_size
+	var gap := 6.0
+	var columns := 4
+	var rows := int(ceil(float(action_buttons.size()) / float(columns)))
+	for i in range(action_buttons.size()):
+		var button := action_buttons[i]
+		var col := i % columns
+		var row := int(i / columns)
+		var x := -12.0 - float(columns - col) * (diameter + gap)
+		var y := -18.0 - float(rows - row) * (diameter + gap)
+		if control_buttons_left:
+			x = 12.0 + float(col) * (diameter + gap)
+		button.anchor_left = 0.0 if control_buttons_left else 1.0
+		button.anchor_right = button.anchor_left
+		button.anchor_top = 1.0
+		button.anchor_bottom = 1.0
+		button.offset_left = x
+		button.offset_right = x + diameter
+		button.offset_top = y
+		button.offset_bottom = y + diameter
+		button.custom_minimum_size = Vector2(diameter, diameter)
+
+func _load_control_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load("user://controls.cfg") == OK:
+		control_button_size = clampf(float(config.get_value("buttons", "size", 58.0)), 48.0, 78.0)
+		control_button_opacity = clampf(float(config.get_value("buttons", "opacity", 0.78)), 0.30, 1.0)
+		control_buttons_left = bool(config.get_value("buttons", "left_side", false))
+
+func _save_control_settings() -> void:
+	var config := ConfigFile.new()
+	config.set_value("buttons", "size", control_button_size)
+	config.set_value("buttons", "opacity", control_button_opacity)
+	config.set_value("buttons", "left_side", control_buttons_left)
+	var result := config.save("user://controls.cfg")
+	if result != OK:
+		push_warning("EARTHFORGE: could not save control preferences")
+
+func _build_control_settings_dialog(layer: CanvasLayer) -> void:
+	control_settings_dialog = AcceptDialog.new()
+	control_settings_dialog.title = "CUSTOMIZE TOUCH CONTROLS"
+	control_settings_dialog.dialog_text = "Adjust the circular action buttons. Changes save automatically."
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	var size_label := Label.new()
+	size_label.text = "BUTTON SIZE"
+	box.add_child(size_label)
+	control_size_slider = HSlider.new()
+	control_size_slider.min_value = 48.0
+	control_size_slider.max_value = 78.0
+	control_size_slider.step = 2.0
+	control_size_slider.value = control_button_size
+	control_size_slider.value_changed.connect(_on_control_size_changed)
+	box.add_child(control_size_slider)
+	var opacity_label := Label.new()
+	opacity_label.text = "BUTTON OPACITY"
+	box.add_child(opacity_label)
+	control_opacity_slider = HSlider.new()
+	control_opacity_slider.min_value = 0.30
+	control_opacity_slider.max_value = 1.0
+	control_opacity_slider.step = 0.05
+	control_opacity_slider.value = control_button_opacity
+	control_opacity_slider.value_changed.connect(_on_control_opacity_changed)
+	box.add_child(control_opacity_slider)
+	var side_button := CheckButton.new()
+	side_button.text = "Place action buttons on left side"
+	side_button.button_pressed = control_buttons_left
+	side_button.toggled.connect(_on_control_side_changed)
+	box.add_child(side_button)
+	var reset_button := Button.new()
+	reset_button.text = "RESET DEFAULTS"
+	reset_button.pressed.connect(_reset_control_settings)
+	box.add_child(reset_button)
+	control_settings_dialog.add_child(box)
+	layer.add_child(control_settings_dialog)
+
+func _open_control_settings() -> void:
+	if is_instance_valid(control_settings_dialog):
+		control_settings_dialog.popup_centered(Vector2i(360, 320))
+
+func _on_control_size_changed(value: float) -> void:
+	control_button_size = value
+	_apply_action_button_layout()
+	_save_control_settings()
+
+func _on_control_opacity_changed(value: float) -> void:
+	control_button_opacity = value
+	for button in action_buttons:
+		_style_action_button(button)
+	_save_control_settings()
+
+func _on_control_side_changed(enabled: bool) -> void:
+	control_buttons_left = enabled
+	_apply_action_button_layout()
+	_save_control_settings()
+
+func _reset_control_settings() -> void:
+	control_button_size = 58.0
+	control_button_opacity = 0.78
+	control_buttons_left = false
+	if is_instance_valid(control_size_slider):
+		control_size_slider.value = control_button_size
+	if is_instance_valid(control_opacity_slider):
+		control_opacity_slider.value = control_button_opacity
+	_apply_action_button_layout()
+	for button in action_buttons:
+		_style_action_button(button)
+	_save_control_settings()
 
 func _selected_piece() -> String:
 	return String(EarthforgeWorldEditSystem.BUILD_PIECES[posmod(selected_piece_index, EarthforgeWorldEditSystem.BUILD_PIECES.size())])
