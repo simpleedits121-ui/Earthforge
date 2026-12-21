@@ -94,8 +94,12 @@ func _process(delta: float) -> void:
 			inventory_label.text = edit_system.inventory_text()
 		var climate_text := climate_system.display_label() if is_instance_valid(climate_system) else "CLEAR"
 		time_label.text = "DAY %d  %02d:%02d  •  %s" % [world_day + 1, int(clock * 24.0), int(fposmod(clock * 1440.0, 60.0)), climate_text]
-	if hunger <= 0.0 or thirst <= 0.0:
-		hint_label.text = "You are fading. Find water and food."
+	if hunger <= 0.0:
+		hint_label.text = "Starving. Find green herbs and use FORAGE."
+	elif thirst <= 0.0:
+		hint_label.text = "Dehydrated. " + _river_guidance() + " • Tap DRINK at the bank."
+	elif thirst < 30.0:
+		hint_label.text = "Water running low. " + _river_guidance()
 	elif warmth < 20.0:
 		hint_label.text = "The cold is taking hold. Find shelter or warmth."
 	else:
@@ -738,6 +742,16 @@ func _forage() -> void:
 		hint_label.text = "Foraged edible wild herbs. " + gathered
 	else:
 		hint_label.text = "Move close to a visible green herb and forage."
+
+func _river_guidance() -> String:
+	if not is_instance_valid(player):
+		return "RIVER LOCATION UNKNOWN"
+	var river_center_x := -22.0 + sin(player.global_position.z * 0.018) * 2.8
+	var offset := river_center_x - player.global_position.x
+	var distance := absf(offset)
+	if distance <= 6.5:
+		return "RIVERBANK • TAP DRINK"
+	return "RIVER %dm %s" % [roundi(distance), "WEST" if offset < 0.0 else "EAST"]
 
 func _drink() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
