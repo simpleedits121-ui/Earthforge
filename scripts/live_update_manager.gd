@@ -51,7 +51,10 @@ func _installed_commit() -> String:
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
 		_phase = ""
-		status_changed.emit("GitHub update request failed (HTTP %d)." % response_code)
+		if result == HTTPRequest.RESULT_CANT_CONNECT or response_code == 0:
+			status_changed.emit("Offline: GitHub could not be reached. Your current world is unaffected.")
+		else:
+			status_changed.emit("GitHub update check unavailable (HTTP %d). Your current world is unaffected." % response_code)
 		return
 	if _phase == "release":
 		var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
