@@ -24,8 +24,8 @@ func configure(world_streamer: Node, world_player: Node3D, world_seed: int) -> v
 			var angle := _rng.randf_range(0.0, TAU)
 			var distance := _rng.randf_range(17.0, 43.0)
 			var position := Vector3(cos(angle) * distance, 0.0, sin(angle) * distance + 12.0)
-			if absf(position.x + 22.0) < 9.0:
-				position.x += 14.0
+			if _is_river_corridor(position):
+				position.x += 14.0 if position.x < -22.0 else -14.0
 			var ground := streamer.surface_height_at(position)
 			if is_nan(ground):
 				ground = 0.0
@@ -38,6 +38,10 @@ func configure(world_streamer: Node, world_player: Node3D, world_seed: int) -> v
 				"wait": _rng.randf_range(0.5, 3.0),
 				"phase": _rng.randf_range(0.0, TAU)
 			})
+
+func _is_river_corridor(position: Vector3) -> bool:
+	var river_x := -22.0 + sin(position.z * 0.018) * 2.8
+	return absf(position.x - river_x) < 8.0
 
 func _make_animal(species: Dictionary) -> Node3D:
 	var root := Node3D.new()
@@ -103,8 +107,9 @@ func _process(delta: float) -> void:
 			var angle := _rng.randf_range(0.0, TAU)
 			var distance := _rng.randf_range(5.0, 13.0)
 			goal = animal.global_position + Vector3(cos(angle) * distance, 0.0, sin(angle) * distance)
-			if absf(goal.x + 22.0) < 9.0:
-				goal.x += 12.0 if goal.x < -22.0 else -12.0
+			if _is_river_corridor(goal):
+				var river_x := -22.0 + sin(goal.z * 0.018) * 2.8
+				goal.x += 12.0 if goal.x < river_x else -12.0
 			wait = _rng.randf_range(2.0, 6.0)
 		var direction := goal - animal.global_position
 		direction.y = 0.0
