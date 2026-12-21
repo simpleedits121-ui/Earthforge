@@ -71,7 +71,7 @@ func _run() -> void:
 		failures += _fail("wildlife ecosystem script could not load")
 	else:
 		var wildlife_probe = wildlife_script.new()
-		var deer := wildlife_probe._make_animal({"name": "DEER", "scale": 1.0, "color": Color(0.48, 0.29, 0.16)})
+		var deer: Node3D = wildlife_probe._make_animal({"name": "DEER", "scale": 1.0, "color": Color(0.48, 0.29, 0.16)})
 		if deer.get_child_count() < 3:
 			failures += _fail("wildlife animal model is missing body/head/legs")
 		if deer.name != "DEER":
