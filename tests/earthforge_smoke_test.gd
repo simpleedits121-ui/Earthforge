@@ -52,6 +52,14 @@ func _run() -> void:
 		failures += _fail("player collision safe margin")
 	# Phase 4 regression: weather presentation must use one bounded, non-physics GPU emitter.
 	world_probe._build_environment()
+	world_probe._build_hud()
+	if world_probe.world_menu == null or world_probe.get_node_or_null("WorldsButton") != null:
+		# The button is parented to a CanvasLayer; assert the popup is present and
+		# the public world-menu handler exists rather than relying on screen layout.
+		if world_probe.world_menu == null:
+			failures += _fail("persistent world selector popup was not created")
+	if not world_probe.has_method("_create_new_world") or not world_probe.has_method("_on_world_menu_selected"):
+		failures += _fail("persistent world selector handlers are missing")
 	if world_probe.weather_particles == null:
 		failures += _fail("weather rain emitter was not created")
 	else:
