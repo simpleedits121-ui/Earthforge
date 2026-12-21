@@ -56,3 +56,10 @@ Godot remains the playable prototype environment. Android-first and free tooling
 
 ### Android installation identity
 All prototype APKs use the permanent application ID `com.simpleedits121.earthforge.mobile` and the same development signing certificate stored at `signing/earthforge-debug.keystore`. This is a public, development-only signing key so repeat CI builds can update the installed prototype without Android signature conflicts. Do not use this key for a production release. The Android CI increments `version/code` on every workflow run. If an older APK with a different certificate is already installed under this application ID, uninstall that one once before installing the stable-signed build; future builds will share the stable certificate.
+
+### Wildlife and resource recovery
+
+- Deterministic deer and fox populations are spawned from each world's seed and roam on the loaded terrain.
+- Wildlife flees when the player approaches and steers clear of the river corridor.
+- Harvested region resources are timestamped and can regrow after five in-game-independent real-time minutes while their region is loaded. The timestamp is stored in the region delta so the regrowth timer survives a reload.
+- This is a lightweight prototype ecosystem: animal behaviour is simple roaming/fleeing, not a full food-chain or population simulation.
