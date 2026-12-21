@@ -26,7 +26,7 @@ func configure(world_streamer: Node, world_player: Node3D, world_seed: int) -> v
 			var position := Vector3(cos(angle) * distance, 0.0, sin(angle) * distance + 12.0)
 			if _is_river_corridor(position):
 				position.x += 14.0 if position.x < -22.0 else -14.0
-			var ground := streamer.surface_height_at(position)
+			var ground: float = float(streamer.surface_height_at(position))
 			if is_nan(ground):
 				ground = 0.0
 			position.y = ground
@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 			var speed := float(agent["species"]["speed"]) * (2.2 if fleeing else 1.0)
 			var movement := direction.normalized() * speed * step
 			var next_position := animal.global_position + movement
-			var ground := streamer.surface_height_at(next_position)
+			var ground: float = float(streamer.surface_height_at(next_position))
 			if not is_nan(ground):
 				animal.global_position = Vector3(next_position.x, ground, next_position.z)
 				animal.rotation.y = lerp_angle(animal.rotation.y, atan2(-direction.x, -direction.z), minf(step * 4.0, 1.0))
