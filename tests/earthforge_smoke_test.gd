@@ -50,6 +50,20 @@ func _run() -> void:
 		failures += _fail("player grounded floor-snap configuration")
 	if probe_player.safe_margin <= 0.0:
 		failures += _fail("player collision safe margin")
+	# Movement must be camera-relative, not derived from the character's turning body.
+	world_probe.camera_yaw = 0.0
+	probe_player.rotation.y = PI * 0.5
+	var forward_move: Vector3 = world_probe._camera_relative_move_direction(Vector2(0.0, -1.0))
+	var right_move: Vector3 = world_probe._camera_relative_move_direction(Vector2(1.0, 0.0))
+	var diagonal_move: Vector3 = world_probe._camera_relative_move_direction(Vector2(1.0, -1.0))
+	if forward_move.distance_to(Vector3(0.0, 0.0, -1.0)) > 0.001:
+		failures += _fail("joystick forward must move in camera-forward direction")
+	if right_move.distance_to(Vector3.RIGHT) > 0.001:
+		failures += _fail("joystick right must move in camera-right direction")
+	if absf(diagonal_move.length() - 1.0) > 0.001 or diagonal_move.x <= 0.0 or diagonal_move.z >= 0.0:
+		failures += _fail("joystick diagonal movement must be normalized and simultaneous")
+	if probe_player.get_node_or_null("CameraPivot") == null:
+		failures += _fail("player camera must use an independent yaw pivot")
 	if not String(world_probe._river_guidance()).contains("WEST"):
 		failures += _fail("low-water river guidance does not indicate the river direction")
 	# Phase 4 regression: weather presentation must use one bounded, non-physics GPU emitter.
