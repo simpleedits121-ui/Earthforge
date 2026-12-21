@@ -617,6 +617,7 @@ func _build_hud() -> void:
 	)
 	layer.add_child(save_button)
 	var worlds_button := Button.new()
+	worlds_button.name = "WorldsButton"
 	worlds_button.text = "WORLDS"
 	worlds_button.tooltip_text = "Switch or create a persistent world. Current progress is saved first."
 	worlds_button.anchor_left = 1.0
@@ -873,7 +874,7 @@ func _create_new_world() -> void:
 		hint_label.text = "New world cancelled: current world could not be saved."
 		return
 	var store := world_streamer._delta_store
-	var slot_id := "world_%d" % int(Time.get_unix_time_from_system())
+	var slot_id := "world_%d_%d" % [int(Time.get_unix_time_from_system()), int(Time.get_ticks_usec() % 1000000)]
 	var seed_value := int(Time.get_unix_time_from_system()) ^ int(Time.get_ticks_usec())
 	if not store.create_save_slot(slot_id, {
 		"display_name": "New World",
