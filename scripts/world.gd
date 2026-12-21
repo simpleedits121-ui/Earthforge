@@ -15,6 +15,11 @@ var player: CharacterBody3D
 var camera: Camera3D
 var camera_pivot: Node3D
 var camera_yaw := 0.0
+var left_leg_pivot: Node3D
+var right_leg_pivot: Node3D
+var left_arm_pivot: Node3D
+var right_arm_pivot: Node3D
+var walk_phase := 0.0
 var sun: DirectionalLight3D
 var clock := 0.28
 var hunger := 100.0
@@ -174,6 +179,7 @@ func _physics_process(delta: float) -> void:
 		jump_requested = false
 		player.velocity.y -= 9.8 * delta
 	player.move_and_slide()
+	_update_character_locomotion(delta)
 	# Keep the camera's touch-controlled pitch; looking at the player every frame
 	# overwrote drag input and made the mobile camera feel unresponsive.
 
@@ -189,7 +195,7 @@ func _input(event: InputEvent) -> void:
 				joy_origin = joystick_center
 				joy_vector = ((event.position - joy_origin) / 62.0).limit_length(1.0)
 				_update_joystick_visual()
-			elif event.position.x >= viewport_size.x * 0.48 and event.position.y > 100.0 and event.position.y < viewport_size.y * 0.48 and touch_look_id == -1:
+			elif event.position.x >= viewport_size.x * 0.43 and event.position.y > 82.0 and event.position.y < viewport_size.y - 190.0 and touch_look_id == -1:
 				touch_look_id = event.index
 				last_look = event.position
 		else:
@@ -202,9 +208,9 @@ func _input(event: InputEvent) -> void:
 				_update_joystick_visual()
 	elif event is InputEventScreenDrag:
 		if event.index == touch_look_id and is_instance_valid(player) and is_instance_valid(camera):
-			camera_yaw = wrapf(camera_yaw - event.relative.x * 0.004, -PI, PI)
+			camera_yaw = wrapf(camera_yaw - event.relative.x * 0.005, -PI, PI)
 			camera_pivot.rotation.y = camera_yaw - player.rotation.y
-			camera.rotate_x(-event.relative.y * 0.004)
+			camera.rotate_x(-event.relative.y * 0.0045)
 			camera.rotation.x = clampf(camera.rotation.x, -1.05, 0.65)
 		elif event.index == joy_touch_id:
 			joy_vector = ((event.position - joy_origin) / 62.0).limit_length(1.0)
@@ -519,6 +525,10 @@ func _build_player() -> void:
 	head.position = Vector3(0.0, 1.88, 0.0)
 	head.material_override = _mat(Color(0.72, 0.48, 0.34))
 	player.add_child(head)
+	left_leg_pivot = _make_character_limb("LeftLeg", Vector3(-0.19, 0.58, 0.0), 0.52, 0.15, Color(0.18, 0.22, 0.20))
+	right_leg_pivot = _make_character_limb("RightLeg", Vector3(0.19, 0.58, 0.0), 0.52, 0.15, Color(0.18, 0.22, 0.20))
+	left_arm_pivot = _make_character_limb("LeftArm", Vector3(-0.48, 1.16, 0.0), 0.48, 0.13, Color(0.58, 0.32, 0.18))
+	right_arm_pivot = _make_character_limb("RightArm", Vector3(0.48, 1.16, 0.0), 0.48, 0.13, Color(0.58, 0.32, 0.18))
 	var pack := MeshInstance3D.new()
 	var pack_mesh := BoxMesh.new()
 	pack_mesh.size = Vector3(0.48, 0.58, 0.22)
@@ -533,6 +543,35 @@ func _build_player() -> void:
 	camera.far = 420.0
 	camera_pivot.add_child(camera)
 	add_child(player)
+
+func _make_character_limb(node_name: String, pivot_position: Vector3, limb_length: float, limb_width: float, limb_color: Color) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = node_name
+	pivot.position = pivot_position
+	var mesh_instance := MeshInstance3D.new()
+	var limb_mesh := CapsuleMesh.new()
+	limb_mesh.radius = limb_width
+	limb_mesh.height = limb_length
+	mesh_instance.mesh = limb_mesh
+	mesh_instance.position.y = -limb_length * 0.42
+	mesh_instance.material_override = _mat(limb_color)
+	pivot.add_child(mesh_instance)
+	player.add_child(pivot)
+	return pivot
+
+func _update_character_locomotion(delta: float) -> void:
+	if not is_instance_valid(left_leg_pivot) or not is_instance_valid(right_leg_pivot):
+		return
+	var horizontal_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	var moving := player.is_on_floor() and horizontal_speed > 0.18
+	if moving:
+		walk_phase = fposmod(walk_phase + delta * (9.0 if horizontal_speed < SPRINT_SPEED * 0.9 else 13.0), TAU)
+	var swing := sin(walk_phase) * (0.62 if moving else 0.0)
+	var arm_swing := sin(walk_phase + PI) * (0.48 if moving else 0.0)
+	left_leg_pivot.rotation.x = lerpf(left_leg_pivot.rotation.x, swing, minf(delta * 12.0, 1.0))
+	right_leg_pivot.rotation.x = lerpf(right_leg_pivot.rotation.x, -swing, minf(delta * 12.0, 1.0))
+	left_arm_pivot.rotation.x = lerpf(left_arm_pivot.rotation.x, arm_swing, minf(delta * 10.0, 1.0))
+	right_arm_pivot.rotation.x = lerpf(right_arm_pivot.rotation.x, -arm_swing, minf(delta * 10.0, 1.0))
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -589,7 +628,7 @@ func _build_hud() -> void:
 	joystick_knob = knob
 	joystick_center = Vector2(108, get_viewport().get_visible_rect().size.y - 260)
 	var control_hint := Label.new()
-	control_hint.text = "MOVE ◀ ▲ ▼ ▶     DRAG RIGHT SIDE TO ROTATE / LOOK"
+	control_hint.text = "LEFT THUMB: MOVE     RIGHT THUMB: LOOK / ROTATE     JUMP: RIGHT"
 	control_hint.anchor_left = 0.5
 	control_hint.anchor_right = 0.5
 	control_hint.anchor_top = 1.0
@@ -670,21 +709,8 @@ func _build_hud() -> void:
 	world_menu.name = "WorldSelectionMenu"
 	world_menu.id_pressed.connect(_on_world_menu_selected)
 	layer.add_child(world_menu)
-	var jump := Button.new()
-	jump.text = "JUMP"
-	jump.anchor_left = 1.0
-	jump.anchor_right = 1.0
-	jump.anchor_top = 1.0
-	jump.anchor_bottom = 1.0
-	jump.offset_left = -130
-	jump.offset_right = -24
-	jump.offset_top = -145
-	jump.offset_bottom = -35
-	jump.pressed.connect(func(): jump_requested = true)
-	layer.add_child(jump)
 	# Compact four-column touch action grid. The previous 595 px-wide layout
 	# placed several controls outside narrow phone screens.
-	_make_action_button(layer, "JUMP", Vector2(-310, -166), Vector2(-234, -120), func(): jump_requested = true)
 	_make_action_button(layer, "DIG", Vector2(-232, -166), Vector2(-156, -120), _dig_cave)
 	_make_action_button(layer, "MINE", Vector2(-154, -166), Vector2(-78, -120), _mine_resource)
 	_make_action_button(layer, "BUILD", Vector2(-76, -166), Vector2(-2, -120), _place_structure)
