@@ -9,8 +9,8 @@ uniform vec3 rock_dark : source_color = vec3(0.185, 0.180, 0.165);
 uniform vec3 rock_light : source_color = vec3(0.430, 0.405, 0.350);
 uniform float rock_slope_start = 0.26;
 uniform float rock_slope_end = 0.58;
-uniform float high_rock_start = 13.0;
-uniform float high_rock_end = 21.0;
+uniform float high_rock_start = 72.0;
+uniform float high_rock_end = 132.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
