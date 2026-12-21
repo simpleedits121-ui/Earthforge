@@ -52,6 +52,7 @@ var world_day := 0
 var world_menu: PopupMenu
 var world_menu_slots: Dictionary = {}
 var progression: EarthforgeProgression
+var objective_label: Label
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -99,6 +100,9 @@ func _process(delta: float) -> void:
 		_save_world_state()
 	if is_instance_valid(progression):
 		progression.update_survival(hunger, thirst, warmth, stamina, world_day)
+		if is_instance_valid(objective_label):
+			var objective := progression.current_objective()
+			objective_label.text = "EXPEDITION  %s  %d/%d" % [String(objective.get("title", "Explore")), int(objective.get("progress", 0)), int(objective.get("target", 1))]
 	if is_instance_valid(status_label):
 		status_label.text = "FOOD %03d   WATER %03d   WARMTH %03d   STAMINA %03d" % [int(hunger), int(thirst), int(warmth), int(stamina)]
 		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
@@ -540,6 +544,10 @@ func _build_hud() -> void:
 	inventory_label = Label.new()
 	inventory_label.add_theme_font_size_override("font_size", 13)
 	labels.add_child(inventory_label)
+	objective_label = Label.new()
+	objective_label.add_theme_font_size_override("font_size", 13)
+	objective_label.add_theme_color_override("font_color", Color(0.78, 0.91, 0.68))
+	labels.add_child(objective_label)
 	panel.add_child(labels)
 	layer.add_child(panel)
 	hint_label = Label.new()
