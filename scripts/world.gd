@@ -47,6 +47,8 @@ var climate_system: EarthforgeClimateSystem
 var world_environment: Environment
 var weather_particles: GPUParticles3D
 var world_day := 0
+var world_menu: PopupMenu
+var world_menu_slots: Dictionary = {}
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -614,6 +616,21 @@ func _build_hud() -> void:
 			hint_label.text = ("World saved • " if saved else "Save failed • ") + _active_world_id()
 	)
 	layer.add_child(save_button)
+	var worlds_button := Button.new()
+	worlds_button.text = "WORLDS"
+	worlds_button.tooltip_text = "Switch or create a persistent world. Current progress is saved first."
+	worlds_button.anchor_left = 1.0
+	worlds_button.anchor_right = 1.0
+	worlds_button.offset_left = -174
+	worlds_button.offset_right = -20
+	worlds_button.offset_top = 144
+	worlds_button.offset_bottom = 196
+	worlds_button.pressed.connect(_open_world_menu)
+	layer.add_child(worlds_button)
+	world_menu = PopupMenu.new()
+	world_menu.name = "WorldSelectionMenu"
+	world_menu.id_pressed.connect(_on_world_menu_selected)
+	layer.add_child(world_menu)
 	var jump := Button.new()
 	jump.text = "JUMP"
 	jump.anchor_left = 1.0
@@ -808,6 +825,68 @@ func _craft_tool() -> void:
 	else:
 		hint_label.text = "Pickaxe needs 3 wood and 2 stone."
 
+
+func _open_world_menu() -> void:
+	if not is_instance_valid(world_menu) or not is_instance_valid(world_streamer):
+		return
+	world_menu.clear()
+	world_menu_slots.clear()
+	world_menu.add_item("＋  Create new world", 1)
+	world_menu.add_separator()
+	var slots := world_streamer._delta_store.list_save_slots()
+	var menu_id := 100
+	if slots.is_empty():
+		world_menu.add_item("No saved worlds found", 2)
+		world_menu.set_item_disabled(world_menu.item_count - 1, true)
+	for slot in slots:
+		var slot_id := String(slot.get("slot_id", ""))
+		if slot_id.is_empty():
+			continue
+		var display_name := String(slot.get("display_name", slot_id))
+		var active_mark := "  ✓" if slot_id == _active_world_id() else ""
+		world_menu.add_item(display_name + active_mark, menu_id)
+		world_menu_slots[menu_id] = slot_id
+		menu_id += 1
+	world_menu.popup(Rect2i(Vector2i(get_viewport().get_visible_rect().size * 0.5) - Vector2i(150, 120), Vector2i(300, 240)))
+
+func _on_world_menu_selected(id: int) -> void:
+	if id == 1:
+		_create_new_world()
+		return
+	if not world_menu_slots.has(id):
+		return
+	var target_slot := String(world_menu_slots[id])
+	if target_slot == _active_world_id():
+		hint_label.text = "Already playing " + target_slot
+		return
+	if not _save_world_state():
+		hint_label.text = "World switch cancelled: current world could not be saved."
+		return
+	if not world_streamer._delta_store.activate_save_slot(target_slot):
+		hint_label.text = "World switch failed. Current world remains active."
+		return
+	hint_label.text = "Loading " + target_slot + "…"
+	get_tree().call_deferred("reload_current_scene")
+
+func _create_new_world() -> void:
+	if not _save_world_state():
+		hint_label.text = "New world cancelled: current world could not be saved."
+		return
+	var store := world_streamer._delta_store
+	var slot_id := "world_%d" % int(Time.get_unix_time_from_system())
+	var seed_value := int(Time.get_unix_time_from_system()) ^ int(Time.get_ticks_usec())
+	if not store.create_save_slot(slot_id, {
+		"display_name": "New World",
+		"world_seed": seed_value,
+		"world_type": "survival"
+	}):
+		hint_label.text = "Could not create a new world. Existing saves are untouched."
+		return
+	if not store.activate_save_slot(slot_id):
+		hint_label.text = "World created but could not be activated. Existing world remains safe."
+		return
+	hint_label.text = "Creating your new world…"
+	get_tree().call_deferred("reload_current_scene")
 
 func _active_world_id() -> String:
 	return world_streamer._delta_store.world_id if is_instance_valid(world_streamer) and is_instance_valid(world_streamer._delta_store) else "survival_01"
