@@ -52,20 +52,38 @@ static func constrain_to_neighbours(desired_level: int, neighbour_levels: Array)
 			best_target_gap = target_gap
 	return best_level
 
-# Returns four skirt strips as triangle data. Skirts overlap vertically so neighbouring
-# regions at different resolutions do not expose the background at their shared edge.
+# Returns a double-sided skirt strip with full vertex attributes. Double-sided
+# emission lets the shared cull_back terrain shader close 2:1 LOD seams from either
+# side without needing a separate material or transparent geometry.
 static func build_edge_skirts(edge: PackedVector3Array, depth: float = SKIRT_DEPTH) -> Dictionary:
 	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	if edge.size() < 2:
-		return {"vertices": vertices, "indices": indices}
+		return {"vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs, "indices": indices}
 	for i in range(edge.size()):
-		vertices.append(edge[i])
-		vertices.append(edge[i] + Vector3(0.0, -depth, 0.0))
+		var top: Vector3 = edge[i]
+		var bottom: Vector3 = top + Vector3(0.0, -depth, 0.0)
+		vertices.append(top)
+		vertices.append(bottom)
+		# Upward normals keep the skirt shaded like the surrounding ground rather
+		# than turning into black vertical slivers.
+		normals.append(Vector3.UP)
+		normals.append(Vector3.UP)
+		colors.append(Color(0.82, 0.82, 0.82))
+		colors.append(Color(0.72, 0.72, 0.72))
+		uvs.append(Vector2(top.x, top.z) / 8.0)
+		uvs.append(Vector2(bottom.x, bottom.z) / 8.0)
 	for i in range(edge.size() - 1):
 		var a := i * 2
-		indices.append_array(PackedInt32Array([a, a + 2, a + 1, a + 1, a + 2, a + 3]))
-	return {"vertices": vertices, "indices": indices}
+		var b := a + 1
+		var c := a + 2
+		var d := a + 3
+		indices.append_array(PackedInt32Array([a, c, b, b, c, d]))
+		indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	return {"vertices": vertices, "normals": normals, "colors": colors, "uvs": uvs, "indices": indices}
 
 static func lod_debug_label(level: int) -> String:
 	return ["NEAR", "MID", "FAR", "HORIZON"][clampi(level, 0, 3)]

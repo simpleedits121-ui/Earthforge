@@ -1,31 +1,49 @@
 extends RefCounted
 class_name EarthforgeDensityField
 ## Deterministic signed-density underground field. Negative = solid, positive = air.
+## Only underground tunnel corridors and player carves contribute air. The outdoor
+## surface is owned exclusively by EarthforgeTerrainRegion, so this field never
+## extracts a duplicate ground shell or leaks air above the landscape.
 ## Player edits are sparse cell deltas and are expanded continuously during sampling.
 
 const CELL_SIZE := 2.0
 const ISO_LEVEL := 0.0
+const DEFAULT_DIMENSIONS := Vector3i(32, 36, 32)
+const HEIGHT_CACHE_LIMIT := 16384
+# Carved cells carry a small positive density (compatible with older saves that
+# stored 0.15) and get an extra boost within EDIT_BLEND_RADIUS so the 4 m coarse
+# mesh grid cannot skip a 2 m carve cell. CARVE_VALUE + EDIT_BLEND_RADIUS is the
+# margin used when placing a surface-to-cave shaft below the terrain floor.
+const CARVE_VALUE := 0.30
+const EDIT_BLEND_RADIUS := 1.8
 var world_seed := 481516
 var origin := Vector3.ZERO
-var dimensions := Vector3i(24, 24, 24)
+var dimensions := Vector3i(32, 36, 32)
 var edits: Dictionary = {}
+var _height_cache: Dictionary = {}
 
-func configure(seed_value: int, chunk_origin: Vector3, chunk_dimensions: Vector3i = Vector3i(24, 24, 24)) -> void:
+func configure(seed_value: int, chunk_origin: Vector3, chunk_dimensions: Vector3i = Vector3i(32, 36, 32)) -> void:
 	world_seed = seed_value
 	origin = chunk_origin
 	dimensions = Vector3i(maxi(2, chunk_dimensions.x), maxi(2, chunk_dimensions.y), maxi(2, chunk_dimensions.z))
+	_height_cache.clear()
+
+# Each density chunk owns one meandering tunnel corridor through its centre band.
+# Keeping the band relative to the chunk origin means every streamed region has
+# underground tunnels instead of only the tiles near world z = 0.
+func tunnel_center_z_at(world_x: float) -> float:
+	var band_center := origin.z + float(dimensions.z) * CELL_SIZE * 0.5
+	return band_center + sin(world_x * 0.022 + float(world_seed % 97)) * 10.0
+
+func tunnel_center_y_at(world_x: float) -> float:
+	var center_z := tunnel_center_z_at(world_x)
+	return _surface_height(world_x, center_z) - 13.0 + sin(world_x * 0.035) * 2.0
 
 func sample_local(p: Vector3) -> float:
 	var world := origin + p
-	var floor_height := _surface_height(world.x, world.z)
-	# This field represents underground tunnel walls only. The terrain surface is
-	# already rendered and collided by EarthforgeTerrainRegion. Including
-	# (world.y - floor_height) here also extracts a second copy of the entire
-	# ground/air boundary; that duplicate shell floats through the camera and
-	# creates oversized cave collision planes. Keep the cave iso-surface local
-	# to the deterministic tunnel corridor instead.
-	var tunnel_center_y := floor_height - 13.0 + sin(world.x * 0.035) * 2.0
-	var tunnel_center_z := sin(world.x * 0.022 + float(world_seed % 97)) * 13.0
+	# Tunnel brick center sits below the shared terrain floor and drifts gently.
+	var tunnel_center_y := tunnel_center_y_at(world.x)
+	var tunnel_center_z := tunnel_center_z_at(world.x)
 	var tunnel_radius := 4.0 + 0.8 * sin(world.x * 0.07)
 	var tunnel_distance := Vector2(world.y - tunnel_center_y, world.z - tunnel_center_z).length() - tunnel_radius
 	var density := -tunnel_distance
@@ -40,7 +58,7 @@ func sample_local(p: Vector3) -> float:
 				if not edits.has(key):
 					continue
 				var edited_center := Vector3(float(x), float(y), float(z)) * CELL_SIZE
-				var influence := maxf(0.0, CELL_SIZE * 1.75 - p.distance_to(edited_center))
+				var influence := maxf(0.0, EDIT_BLEND_RADIUS - p.distance_to(edited_center))
 				density = maxf(density, float(edits[key]) + influence)
 	return density
 
@@ -59,7 +77,12 @@ func carve_sphere(local_center: Vector3, radius: float) -> int:
 				var point := Vector3(cell) * CELL_SIZE
 				var distance := point.distance_to(local_center) - r
 				if distance <= 0.0:
-					set_cell(cell, maxf(0.15, distance))
+					var key := _cell_key(cell)
+					var carved := maxf(CARVE_VALUE, distance)
+					# Never shrink an existing carve when a smaller sphere overlaps it.
+					if edits.has(key):
+						carved = maxf(carved, float(edits[key]))
+					edits[key] = carved
 					changed += 1
 	return changed
 
@@ -73,10 +96,13 @@ func _cell_key(cell: Vector3i) -> String:
 	return "%d,%d,%d" % [cell.x, cell.y, cell.z]
 
 func _surface_height(x: float, z: float) -> float:
-	var broad := sin(x * 0.021 + float(world_seed % 31)) * 4.2 + cos(z * 0.026) * 3.6
-	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
-	var v := sin((x + float(world_seed % 997)) * 0.071 + 1.7) * cos((z - float(world_seed % 613)) * 0.063 - 1.19)
-	var r := sin((x + z) * 0.019 + 3.57)
-	var detail := (v * 0.68 + r * 0.32) * 1.05
-	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
-	return broad + ridge + detail - valley
+	# Share the exact terrain height function so tunnels stay a fixed depth below
+	# the rendered ground instead of drifting through a stale duplicate formula.
+	var key := Vector2(snappedf(x, 0.125), snappedf(z, 0.125))
+	if _height_cache.has(key):
+		return _height_cache[key]
+	if _height_cache.size() >= HEIGHT_CACHE_LIMIT:
+		_height_cache.clear()
+	var height := EarthforgeTerrainRegion._height_base(x, z, world_seed)
+	_height_cache[key] = height
+	return height

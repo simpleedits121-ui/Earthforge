@@ -1,6 +1,10 @@
 extends Node3D
 class_name EarthforgeWorldStreamer
 ## Bounded region streaming. Terrain sampling runs on one worker; scene/mesh/physics creation stays on the main thread.
+## Surface edits are stored region-local, persisted immediately, and propagated to
+## every loaded neighbouring tile whose bounds intersect the excavation.
+
+const CAVE_ORIGIN_Y := -48.0
 
 @export var region_size := 64.0
 @export_range(1, 4) var active_radius := 1
@@ -56,11 +60,17 @@ func set_quality_tier(tier: int) -> void:
 		_assembly_budget.target_budget_ms = float(settings["assembly_budget_ms"])
 	_last_center = Vector2i(2147483647, 2147483647)
 
+func _viewer_camera() -> Camera3D:
+	if not is_inside_tree():
+		return null
+	var viewport := get_viewport()
+	return viewport.get_camera_3d() if viewport != null else null
+
 func _process(delta: float) -> void:
 	_timer += delta
 	if _timer >= update_interval:
 		_timer = 0.0
-		var viewer := get_viewport().get_camera_3d()
+		var viewer := _viewer_camera()
 		if viewer != null:
 			var center := world_to_region(viewer.global_position)
 			if center != _last_center:
@@ -69,6 +79,100 @@ func _process(delta: float) -> void:
 	_poll_worker()
 	_schedule_nearby_caves()
 	_start_next_job()
+
+# ---------------------------------------------------------------------------
+# Surface edit composition
+# ---------------------------------------------------------------------------
+
+func _current_surface_version(key: Vector2i) -> int:
+	return int(_surface_edit_versions.get(key, 0))
+
+func _own_edits_for(key: Vector2i) -> Dictionary:
+	if _terrain_edits.has(key):
+		return (_terrain_edits[key] as Dictionary).duplicate(true)
+	if _delta_store != null:
+		return _delta_store.get_delta(key).get("terrain", {}).get("surface", {}).duplicate(true)
+	return {}
+
+## Own edits of `target_key` plus every edit from neighbouring tiles whose
+## excavation circle reaches into this tile, translated into this tile's local
+## coordinate frame. The returned dictionary is safe to pass to worker-thread
+## surface generation and to `EarthforgeTerrainRegion.height_at` sampling.
+func _edits_for_region(target_key: Vector2i) -> Dictionary:
+	var combined: Dictionary = {}
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			var source_key := Vector2i(target_key.x + dx, target_key.y + dz)
+			var source_edits: Dictionary
+			if dx == 0 and dz == 0:
+				source_edits = _own_edits_for(target_key)
+			elif _terrain_edits.has(source_key):
+				source_edits = _terrain_edits[source_key]
+			elif _regions.has(source_key):
+				continue
+			elif _delta_store != null:
+				source_edits = _delta_store.get_delta(source_key).get("terrain", {}).get("surface", {})
+			else:
+				continue
+			if source_edits.is_empty():
+				continue
+			var offset := Vector2(float(dx) * region_size, float(dz) * region_size)
+			for edit_id in source_edits.keys():
+				var value = source_edits[edit_id]
+				if not value is Dictionary:
+					continue
+				var value_dict: Dictionary = value
+				var local_x := 0.0
+				var local_z := 0.0
+				if value_dict.has("center_x") and value_dict.has("center_z"):
+					local_x = float(value_dict["center_x"])
+					local_z = float(value_dict["center_z"])
+				elif value_dict.get("center", null) is Vector2:
+					var center: Vector2 = value_dict["center"]
+					local_x = center.x
+					local_z = center.y
+				else:
+					continue
+				var radius := maxf(0.1, float(value_dict.get("radius", 1.0)))
+				var depth := maxf(0.0, float(value_dict.get("depth", 0.0)))
+				if depth <= 0.0:
+					continue
+				if dx == 0 and dz == 0:
+					combined[edit_id] = value_dict
+					continue
+				var translated_x := local_x + offset.x
+				var translated_z := local_z + offset.y
+				if translated_x + radius <= 0.0 or translated_x - radius >= region_size:
+					continue
+				if translated_z + radius <= 0.0 or translated_z - radius >= region_size:
+					continue
+				combined["adj_%d_%d_%s" % [dx, dz, str(edit_id)]] = {
+					"center_x": translated_x,
+					"center_z": translated_z,
+					"radius": radius,
+					"depth": depth
+				}
+	return combined
+
+func _mark_surface_dirty(key: Vector2i) -> void:
+	_surface_edit_versions[key] = _current_surface_version(key) + 1
+	_dirty_surface[key] = true
+	# If this tile currently owns the worker, its in-flight result will see the
+	# version mismatch on completion and re-queue itself automatically.
+	if _worker_running and _worker_key == key:
+		return
+	if not _pending_rebuild.has(key) and _regions.has(key):
+		_pending_rebuild.append(key)
+
+func _edit_circle_touches_region(center_x: float, center_z: float, radius: float, key: Vector2i) -> bool:
+	var left := float(key.x) * region_size
+	var top := float(key.y) * region_size
+	return center_x + radius > left and center_x - radius < left + region_size \
+		and center_z + radius > top and center_z - radius < top + region_size
+
+# ---------------------------------------------------------------------------
+# Worker lifecycle
+# ---------------------------------------------------------------------------
 
 func _poll_worker() -> void:
 	if not _worker_running or _worker == null:
@@ -83,55 +187,63 @@ func _poll_worker() -> void:
 	_worker = null
 	_worker_running = false
 	# Camera may have moved while generation was running. Discard obsolete results.
-	var viewer := get_viewport().get_camera_3d()
+	var viewer := _viewer_camera()
 	if viewer == null:
 		return
 	var center := world_to_region(viewer.global_position)
-	if absi(_worker_key.x - center.x) > active_radius or absi(_worker_key.y - center.y) > active_radius:
+	if absi(completed_key.x - center.x) > active_radius or absi(completed_key.y - center.y) > active_radius:
 		return
 	if data.is_empty():
-		push_warning("EARTHFORGE: terrain worker returned no data for %s" % str(_worker_key))
+		push_warning("EARTHFORGE: terrain worker returned no data for %s" % str(completed_key))
 		return
 	if rebuilding:
 		if _regions.has(completed_key) and is_instance_valid(_regions[completed_key]):
 			# Discard stale geometry when another excavation arrived during this worker job.
-			if completed_version == int(_surface_edit_versions.get(completed_key, 0)):
+			if completed_version == _current_surface_version(completed_key):
 				var existing: EarthforgeTerrainRegion = _regions[completed_key]
-				existing.rebuild_surface_from_data(data, _worker_lod, _terrain_edits.get(completed_key, {}))
+				var combined := _edits_for_region(completed_key)
+				existing.rebuild_surface_from_data(data, _worker_lod, combined, true)
 				_dirty_surface.erase(completed_key)
 				_queue_lod_correction(completed_key)
-			elif not _pending_rebuild.has(completed_key):
-				_pending_rebuild.append(completed_key)
-		_worker_rebuild = false
+			else:
+				_dirty_surface[completed_key] = true
+				if not _pending_rebuild.has(completed_key):
+					_pending_rebuild.append(completed_key)
 		return
-	if _regions.has(_worker_key):
+	if _regions.has(completed_key):
 		return
 	var region := EarthforgeTerrainRegion.new()
-	region.name = "Region_%d_%d" % [_worker_key.x, _worker_key.y]
-	var saved_delta := _delta_store.get_delta(_worker_key)
-	var terrain_edits: Dictionary = saved_delta.get("terrain", {}).get("surface", {})
-	region.build_from_surface_data(region_size, _seed, _worker_key, data, _worker_lod, terrain_edits)
-	_terrain_edits[_worker_key] = terrain_edits.duplicate(true)
+	region.name = "Region_%d_%d" % [completed_key.x, completed_key.y]
+	if not _terrain_edits.has(completed_key):
+		_terrain_edits[completed_key] = _own_edits_for(completed_key)
+	var combined := _edits_for_region(completed_key)
+	region.build_from_surface_data(region_size, _seed, completed_key, data, _worker_lod, combined)
 	add_child(region)
-	_regions[_worker_key] = region
+	_regions[completed_key] = region
+	var saved_delta := _delta_store.get_delta(completed_key)
 	var density := EarthforgeDensityField.new()
-	density.configure(_seed, Vector3(float(_worker_key.x) * region_size, -48.0, float(_worker_key.y) * region_size), Vector3i(32, 24, 32))
+	density.configure(_seed, Vector3(float(completed_key.x) * region_size, CAVE_ORIGIN_Y, float(completed_key.y) * region_size), EarthforgeDensityField.DEFAULT_DIMENSIONS)
 	density.import_deltas(saved_delta.get("caves", {}).get("cells", {}))
-	_density_fields[_worker_key] = density
+	_density_fields[completed_key] = density
 	var cave := EarthforgeCaveChunk.new()
-	cave.name = "Cave_%d_%d" % [_worker_key.x, _worker_key.y]
-	cave.position = Vector3.ZERO
+	cave.name = "Cave_%d_%d" % [completed_key.x, completed_key.y]
+	# Cave vertices live in density-field space whose origin is 48 m below ground.
+	cave.position = Vector3(0.0, CAVE_ORIGIN_Y, 0.0)
 	region.add_child(cave)
-	_cave_chunks[_worker_key] = cave
-	_caves_queued.erase(_worker_key)
+	_cave_chunks[completed_key] = cave
+	_caves_queued.erase(completed_key)
 	region.set_foliage_density(_foliage_density)
 	_assembly_budget.enqueue(region.name, "water_and_props", Callable(region, "build_extras"))
-	region_entered.emit(_worker_key)
-	_queue_lod_correction(_worker_key)
-
+	region_entered.emit(completed_key)
+	_queue_lod_correction(completed_key)
+	if completed_version != _current_surface_version(completed_key):
+		# A neighbouring excavation landed while this tile was generating.
+		_dirty_surface[completed_key] = true
+		if not _pending_rebuild.has(completed_key):
+			_pending_rebuild.append(completed_key)
 
 func _schedule_nearby_caves() -> void:
-	var viewer := get_viewport().get_camera_3d()
+	var viewer := _viewer_camera()
 	if viewer == null:
 		return
 	for key in _density_fields.keys():
@@ -149,7 +261,7 @@ func _queue_lod_correction(key: Vector2i) -> void:
 	# against the latest camera position and loaded neighbours before going idle.
 	if not _regions.has(key) or not is_instance_valid(_regions[key]):
 		return
-	var viewer := get_viewport().get_camera_3d()
+	var viewer := _viewer_camera()
 	if viewer == null:
 		return
 	var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
@@ -161,7 +273,7 @@ func _queue_lod_correction(key: Vector2i) -> void:
 			neighbours.append((_regions[neighbour_key] as EarthforgeTerrainRegion).lod_level)
 	var target := EarthforgeTerrainLOD.constrain_to_neighbours(EarthforgeTerrainLOD.level_for_distance(distance, region_size), neighbours)
 	var current: EarthforgeTerrainRegion = _regions[key]
-	if current.lod_level != target and not _pending_rebuild.has(key):
+	if current.lod_level != target and not _pending_rebuild.has(key) and not (_worker_running and _worker_key == key):
 		_pending_rebuild.append(key)
 
 func _start_next_job() -> void:
@@ -183,7 +295,7 @@ func _start_next_job() -> void:
 		if not is_rebuild and _regions.has(key):
 			continue
 		_worker_key = key
-		var viewer := get_viewport().get_camera_3d()
+		var viewer := _viewer_camera()
 		var distance := region_size * 8.0
 		if viewer != null:
 			var center_point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
@@ -197,13 +309,12 @@ func _start_next_job() -> void:
 				neighbour_levels.append(neighbour.lod_level)
 		_worker_lod = EarthforgeTerrainLOD.constrain_to_neighbours(desired_lod, neighbour_levels)
 		_worker_rebuild = is_rebuild
-		_worker_surface_version = int(_surface_edit_versions.get(key, 0))
+		_worker_surface_version = _current_surface_version(key)
 		var grid := EarthforgeTerrainLOD.grid_for_level(_worker_lod)
+		if not _terrain_edits.has(key):
+			_terrain_edits[key] = _own_edits_for(key)
+		var edits := _edits_for_region(key)
 		_worker = Thread.new()
-		var edits: Dictionary = _terrain_edits.get(key, {}).duplicate(true)
-		if _delta_store != null and (is_rebuild or not _terrain_edits.has(key)):
-			edits = _delta_store.get_delta(key).get("terrain", {}).get("surface", {}).duplicate(true)
-			_terrain_edits[key] = edits
 		var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
 		var error := _worker.start(task)
 		if error == OK:
@@ -212,6 +323,11 @@ func _start_next_job() -> void:
 		push_warning("EARTHFORGE: unable to start terrain worker (%s)" % error_string(error))
 		_worker = null
 		_worker_rebuild = false
+		if is_rebuild and _regions.has(key) and is_instance_valid(_regions[key]):
+			# Thread start failure: fall back to synchronous generation so edits apply.
+			var data := EarthforgeTerrainRegion.generate_surface_data(region_size, _seed, key, grid, edits)
+			(_regions[key] as EarthforgeTerrainRegion).rebuild_surface_from_data(data, _worker_lod, edits, true)
+			_dirty_surface.erase(key)
 		budget -= 1
 
 func _refresh(center: Vector2i) -> void:
@@ -226,9 +342,9 @@ func _refresh(center: Vector2i) -> void:
 		var db := Vector2(b.x - center.x, b.y - center.y).length_squared()
 		return da < db
 	)
+	var viewer := _viewer_camera()
 	for key in desired:
 		var distance := region_size * 8.0
-		var viewer := get_viewport().get_camera_3d()
 		if viewer != null:
 			var point := Vector3((float(key.x) + 0.5) * region_size, viewer.global_position.y, (float(key.y) + 0.5) * region_size)
 			distance = viewer.global_position.distance_to(point)
@@ -245,7 +361,8 @@ func _refresh(center: Vector2i) -> void:
 		elif not _worker_running or key != _worker_key:
 			_pending.append(key)
 	var keep_radius := active_radius + unload_margin
-	for key in _regions.keys():
+	for raw_key in _regions.keys():
+		var key: Vector2i = raw_key
 		if absi(key.x - center.x) > keep_radius or absi(key.y - center.y) > keep_radius:
 			var node: Node = _regions[key]
 			if _terrain_edits.has(key):
@@ -260,6 +377,8 @@ func _refresh(center: Vector2i) -> void:
 			_caves_queued.erase(key)
 			_assembly_budget.cancel_owner(String(node.name))
 			_pending_rebuild.erase(key)
+			_dirty_surface.erase(key)
+			_surface_edit_versions.erase(key)
 			if is_instance_valid(node):
 				node.queue_free()
 			_regions.erase(key)
@@ -276,7 +395,7 @@ func carve_cave(world_position: Vector3, radius: float = 2.0) -> int:
 	if not _density_fields.has(key):
 		return 0
 	var field: EarthforgeDensityField = _density_fields[key]
-	var local := world_position - Vector3(float(key.x) * region_size, -48.0, float(key.y) * region_size)
+	var local := world_position - Vector3(float(key.x) * region_size, CAVE_ORIGIN_Y, float(key.y) * region_size)
 	var changed := field.carve_sphere(local, radius)
 	if changed > 0:
 		if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):
@@ -294,38 +413,30 @@ func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float
 	var safe_depth := clampf(depth, 0.1, 12.0)
 	var edits: Dictionary = _terrain_edits.get(key, {}).duplicate(true)
 	var edit_id := "dig_%d" % Time.get_ticks_usec()
+	# Guard against two excavations in the same microsecond tick.
+	var suffix := 0
+	while edits.has(edit_id):
+		suffix += 1
+		edit_id = "dig_%d_%d" % [Time.get_ticks_usec(), suffix]
 	edits[edit_id] = {"center_x": local_center.x, "center_z": local_center.y, "radius": safe_radius, "depth": safe_depth}
-	_surface_edit_versions[key] = int(_surface_edit_versions.get(key, 0)) + 1
 	_terrain_edits[key] = edits
-	_dirty_surface[key] = true
 	_delta_store.mark_dirty(key, "terrain", "surface", edits)
 	_delta_store.save_region(key)
-	var region: EarthforgeTerrainRegion = _regions[key]
-	var lod := region.lod_level
-	var grid := EarthforgeTerrainLOD.grid_for_level(lod)
-	var task := Callable(EarthforgeTerrainRegion, "generate_surface_data").bind(region_size, _seed, key, grid, edits)
+	# The owning tile and any loaded neighbour the excavation circle crosses must
+	# regenerate from the same authoritative edit data.
+	_mark_surface_dirty(key)
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx == 0 and dz == 0:
+				continue
+			var neighbour := Vector2i(key.x + dx, key.y + dz)
+			if not _regions.has(neighbour) or not is_instance_valid(_regions[neighbour]):
+				continue
+			if _edit_circle_touches_region(world_position.x, world_position.z, safe_radius, neighbour):
+				_mark_surface_dirty(neighbour)
 	# Surface mesh/collision creation remains on the main thread; generation is pure worker data.
-	if _worker_running:
-		# Keep edit data authoritative; refresh will schedule a rebuild even if the LOD is unchanged.
-		if not _pending_rebuild.has(key) and key != _worker_key:
-			_pending_rebuild.append(key)
-	else:
-		_pending_rebuild.erase(key)
-		_worker_key = key
-		_worker_lod = lod
-		_worker_rebuild = true
-		_worker_surface_version = int(_surface_edit_versions.get(key, 0))
-		_worker = Thread.new()
-		var err := _worker.start(task)
-		if err == OK:
-			_worker_running = true
-		else:
-			_worker = null
-			_worker_rebuild = false
-			var data := EarthforgeTerrainRegion.generate_surface_data(region_size, _seed, key, grid, edits)
-			region.rebuild_surface_from_data(data, lod, edits)
+	_start_next_job()
 	return 1
-
 
 func connect_surface_to_cave(world_position: Vector3, shaft_radius: float = 2.2, depth: float = 15.0) -> int:
 	var key := world_to_region(world_position)
@@ -333,21 +444,34 @@ func connect_surface_to_cave(world_position: Vector3, shaft_radius: float = 2.2,
 		return 0
 	var region: EarthforgeTerrainRegion = _regions[key]
 	var field: EarthforgeDensityField = _density_fields[key]
-	var surface_y := region.height_at(world_position.x, world_position.z)
+	var origin_world := Vector2(float(key.x) * region_size, float(key.y) * region_size)
+	# Sample height including the latest excavation edits so the shaft opening
+	# starts at the excavated floor instead of hovering at the old surface.
+	var surface_y := EarthforgeTerrainRegion._height_seed(world_position.x, world_position.z, _seed, _edits_for_region(key), origin_world)
 	var safe_depth := clampf(depth, 6.0, 28.0)
 	var safe_radius := clampf(shaft_radius, 1.0, 4.0)
 	var changed := 0
-	# Overlapping spheres form a continuous excavated shaft; the lower end joins
-	# the pre-existing underground tunnel corridor. The top overlaps the lowered
-	# heightfield excavation so the two editable systems meet.
-	var steps := maxi(4, ceili(safe_depth / 1.5))
+	# The top sphere centre sits below the surface so the blended air pocket's
+	# crown pokes slightly above the lowered heightfield excavation, making the
+	# two editable systems meet without the cave shell protruding above ground.
+	var air_pocket_margin := EarthforgeDensityField.CARVE_VALUE + EarthforgeDensityField.EDIT_BLEND_RADIUS
+	var top_center_y := surface_y - safe_radius - air_pocket_margin + 0.35
+	var local_x := world_position.x - origin_world.x
+	var local_z := world_position.z - origin_world.y
+	# Overlapping spheres form a continuous excavated shaft from the lowered
+	# surface down to the region's tunnel corridor, steering toward the corridor
+	# centreline so digging anywhere in the tile opens into the cave network.
+	var top_center := Vector3(local_x, top_center_y - CAVE_ORIGIN_Y, local_z)
+	var tunnel_center := Vector3(
+		local_x,
+		field.tunnel_center_y_at(world_position.x) - CAVE_ORIGIN_Y,
+		field.tunnel_center_z_at(world_position.x) - field.origin.z
+	)
+	var path_length := top_center.distance_to(tunnel_center)
+	var steps := maxi(4, ceili(maxf(path_length, safe_depth) / 1.5))
 	for i in range(steps + 1):
 		var t := float(i) / float(steps)
-		var center := Vector3(
-			world_position.x - float(key.x) * region_size,
-			surface_y - 1.0 - safe_depth * t + 48.0,
-			world_position.z - float(key.y) * region_size
-		)
+		var center := top_center.lerp(tunnel_center, t)
 		changed += field.carve_sphere(center, safe_radius)
 	if changed > 0:
 		if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):

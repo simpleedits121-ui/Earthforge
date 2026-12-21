@@ -40,7 +40,7 @@ func configure(world_streamer: Node, world_player: Node3D, world_seed: int) -> v
 			})
 
 func _is_river_corridor(position: Vector3) -> bool:
-	var river_x := -22.0 + sin(position.z * 0.018) * 2.8
+	var river_x := EarthforgeTerrainRegion.river_center_x(position.z)
 	return absf(position.x - river_x) < 8.0
 
 func _make_animal(species: Dictionary) -> Node3D:

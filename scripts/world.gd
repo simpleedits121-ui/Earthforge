@@ -54,6 +54,7 @@ var spawn_ready := false
 var live_update_manager: EarthforgeLiveUpdateManager
 var climate_system: EarthforgeClimateSystem
 var world_environment: Environment
+var sky_material: ProceduralSkyMaterial
 var weather_particles: GPUParticles3D
 var world_day := 0
 var world_menu: PopupMenu
@@ -273,35 +274,51 @@ func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.10, 0.24, 0.38)
-	sky_mat.sky_horizon_color = Color(0.62, 0.73, 0.78)
-	sky_mat.ground_bottom_color = Color(0.07, 0.09, 0.08)
-	sky_mat.ground_horizon_color = Color(0.38, 0.43, 0.37)
-	sky.sky_material = sky_mat
+	sky_material = ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color(0.145, 0.315, 0.560)
+	sky_material.sky_horizon_color = Color(0.630, 0.755, 0.830)
+	sky_material.sky_curve = 0.12
+	sky_material.ground_bottom_color = Color(0.070, 0.090, 0.075)
+	sky_material.ground_horizon_color = Color(0.400, 0.450, 0.400)
+	sky_material.sun_angle_max = 12.0
+	sky_material.sun_curve = 0.08
+	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.54, 0.58, 0.52)
 	env.ambient_light_energy = 0.78
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.0
+	env.tonemap_white = 1.15
 	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_light_color = Color(0.58, 0.68, 0.72)
 	env.fog_density = 0.00125
 	env.fog_sky_affect = 0.58
-	env.ambient_light_energy = 0.78
+	env.fog_sun_scatter = 0.22
 	env.ssr_enabled = false
 	env.ssil_enabled = false
+	env.glow_enabled = false
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.06
+	env.adjustment_contrast = 1.04
 	world_env.environment = env
 	world_environment = env
 	add_child(world_env)
 	_build_weather_effects()
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, -28, 0)
+	sun.rotation_degrees = Vector3(-42, 24, 0)
 	sun.light_energy = 1.45
 	sun.light_color = Color(1.0, 0.91, 0.76)
 	sun.shadow_enabled = false
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 42.0
+	sun.directional_shadow_fade_start = 0.85
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 1.4
+	sun.light_angular_distance = 0.6
 	add_child(sun)
 
 
@@ -341,141 +358,17 @@ func _build_weather_effects() -> void:
 func _update_weather_presentation(climate: Dictionary) -> void:
 	if not is_instance_valid(world_environment):
 		return
-	var weather := String(climate_system.snapshot().get("weather", "CLEAR")) if is_instance_valid(climate_system) else "CLEAR"
+	var weather := String(climate.get("weather", "CLEAR"))
 	var rainy := weather == "RAIN"
-	var foggy := weather == "FOG"
-	world_environment.fog_density = 0.0038 if foggy else (0.0018 if rainy else 0.00125)
-	world_environment.ambient_light_energy = 0.62 if rainy or foggy else 0.78
 	if is_instance_valid(weather_particles):
 		weather_particles.emitting = rainy
-		if is_instance_valid(player):
+		if rainy and is_instance_valid(player):
 			weather_particles.global_position = player.global_position + Vector3(0.0, 7.0, 0.0)
 
+# Outdoor surface height always comes from the streamed terrain generator so
+# gameplay placement and rendering cannot drift onto separate height formulas.
 func _height(x: float, z: float) -> float:
-	var broad := sin(x * 0.021 + float(481516 % 31)) * 4.2 + cos(z * 0.026) * 3.6
-	var ridge := sin((x + z * 0.52) * 0.043) * cos(z * 0.033) * 5.8
-	var v := sin((x + float(481516 % 997)) * 0.071 + 1.7) * cos((z - float(481516 % 613)) * 0.063 - 1.19)
-	var r := sin((x + z) * 0.019 + 3.57)
-	var detail := (v * 0.68 + r * 0.32) * 1.05
-	var valley := exp(-pow((x + 22.0 + sin(z * 0.018) * 2.8) / 13.0, 2.0)) * 2.2
-	return broad + ridge + detail - valley
-
-func _build_terrain() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var step := WORLD_SIZE / float(GRID)
-	for z in range(GRID + 1):
-		for x in range(GRID + 1):
-			var px := -WORLD_SIZE * 0.5 + x * step
-			var pz := -WORLD_SIZE * 0.5 + z * step
-			var p := Vector3(px, _height(px, pz), pz)
-			var p_right := Vector3(px + 0.3, _height(px + 0.3, pz), pz)
-			var p_back := Vector3(px, _height(px, pz + 0.3), pz + 0.3)
-			var n := (p_back - p).cross(p_right - p).normalized()
-			st.set_normal(n)
-			var elevation_color := Color(0.20, 0.31, 0.16)
-			if p.y > 7.0:
-				elevation_color = Color(0.34, 0.36, 0.29)
-			elif p.y > 3.5:
-				elevation_color = Color(0.27, 0.34, 0.20)
-			if n.y < 0.78:
-				elevation_color = elevation_color.lerp(Color(0.38, 0.37, 0.32), 0.42)
-			st.set_color(elevation_color)
-			st.set_uv(Vector2(float(x) / GRID * 12.0, float(z) / GRID * 12.0))
-			st.add_vertex(p)
-	for z in range(GRID):
-		for x in range(GRID):
-			var a := z * (GRID + 1) + x
-			var b := a + 1
-			var c := a + GRID + 1
-			var d := c + 1
-			st.add_index(a); st.add_index(c); st.add_index(b)
-			st.add_index(b); st.add_index(c); st.add_index(d)
-	st.generate_normals()
-	var mesh := st.commit()
-	var terrain := MeshInstance3D.new()
-	terrain.mesh = mesh
-	terrain_material = StandardMaterial3D.new()
-	terrain_material.albedo_color = Color.WHITE
-	terrain_material.vertex_color_use_as_albedo = true
-	terrain_material.roughness = 1.0
-	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	terrain.material_override = terrain_material
-	add_child(terrain)
-	var body := StaticBody3D.new()
-	var collision := CollisionShape3D.new()
-	collision.shape = mesh.create_trimesh_shape()
-	body.add_child(collision)
-	add_child(body)
-	# River ribbon follows the procedural valley instead of floating at a fixed height.
-	var river_st := SurfaceTool.new()
-	river_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(81):
-		var rz := -WORLD_SIZE * 0.44 + float(i) * (WORLD_SIZE * 0.88 / 80.0)
-		var center_x := -22.0 + sin(rz * 0.018) * 2.8
-		var left := Vector3(center_x - 5.5, _height(center_x - 5.5, rz) + 0.24, rz)
-		var right := Vector3(center_x + 5.5, _height(center_x + 5.5, rz) + 0.24, rz)
-		river_st.set_uv(Vector2(0, float(i) / 80.0)); river_st.add_vertex(left)
-		river_st.set_uv(Vector2(1, float(i) / 80.0)); river_st.add_vertex(right)
-		if i < 80:
-			var a := i * 2
-			river_st.add_index(a); river_st.add_index(a + 2); river_st.add_index(a + 1)
-			river_st.add_index(a + 1); river_st.add_index(a + 2); river_st.add_index(a + 3)
-	var river := MeshInstance3D.new()
-	river.mesh = river_st.commit()
-	var water := StandardMaterial3D.new()
-	water.albedo_color = Color(0.10, 0.34, 0.43, 0.88)
-	water.roughness = 0.22
-	water.metallic = 0.12
-	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water.cull_mode = BaseMaterial3D.CULL_DISABLED
-	river.material_override = water
-	add_child(river)
-
-func _build_forest() -> void:
-	var trunk_mat := _mat(Color(0.20, 0.12, 0.075))
-	var leaf_mats := [_mat(Color(0.12, 0.25, 0.13)), _mat(Color(0.18, 0.31, 0.16)), _mat(Color(0.23, 0.34, 0.18))]
-	var rock_mat := _mat(Color(0.34, 0.35, 0.32))
-	for i in range(115):
-		var x := rng.randf_range(-74, 74)
-		var z := rng.randf_range(-74, 74)
-		if absf(x + 22.0) < 9.0:
-			continue
-		var y := _height(x, z)
-		var tree := Node3D.new()
-		tree.position = Vector3(x, y, z)
-		tree.rotation.y = rng.randf_range(0, TAU)
-		var trunk := MeshInstance3D.new()
-		var trunk_mesh := CylinderMesh.new()
-		trunk_mesh.top_radius = 0.13
-		trunk_mesh.bottom_radius = 0.23
-		trunk_mesh.height = rng.randf_range(2.8, 4.0)
-		trunk.mesh = trunk_mesh
-		trunk.position.y = trunk_mesh.height * 0.5
-		trunk.material_override = trunk_mat
-		tree.add_child(trunk)
-		var crown := MeshInstance3D.new()
-		var crown_mesh := SphereMesh.new()
-		crown_mesh.radius = rng.randf_range(1.1, 1.7)
-		crown_mesh.height = crown_mesh.radius * 1.8
-		crown.mesh = crown_mesh
-		crown.position.y = trunk_mesh.height * 0.88
-		crown.scale = Vector3(1.0, 1.25, 1.0)
-		crown.material_override = leaf_mats[rng.randi_range(0, leaf_mats.size() - 1)]
-		tree.add_child(crown)
-		add_child(tree)
-	for i in range(45):
-		var x := rng.randf_range(-75, 75)
-		var z := rng.randf_range(-75, 75)
-		var rock := MeshInstance3D.new()
-		var rock_mesh := SphereMesh.new()
-		rock_mesh.radius = rng.randf_range(0.45, 1.2)
-		rock_mesh.height = rock_mesh.radius * 1.2
-		rock.mesh = rock_mesh
-		rock.position = Vector3(x, _height(x, z) + rock_mesh.radius * 0.35, z)
-		rock.scale = Vector3(1.3, 0.75, 1.0)
-		rock.material_override = rock_mat
-		add_child(rock)
+	return EarthforgeTerrainRegion._height_base(x, z, 481516)
 
 func _mat(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -787,7 +680,7 @@ func _forage() -> void:
 func _river_guidance() -> String:
 	if not is_instance_valid(player):
 		return "RIVER LOCATION UNKNOWN"
-	var river_center_x := -22.0 + sin(player.global_position.z * 0.018) * 2.8
+	var river_center_x := EarthforgeTerrainRegion.river_center_x(player.global_position.z)
 	var offset := river_center_x - player.global_position.x
 	var distance := absf(offset)
 	if distance <= 6.5:
@@ -797,7 +690,7 @@ func _river_guidance() -> String:
 func _drink() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
 		return
-	var river_center_x := -22.0 + sin(player.global_position.z * 0.018) * 2.8
+	var river_center_x := EarthforgeTerrainRegion.river_center_x(player.global_position.z)
 	var river_distance := absf(player.global_position.x - river_center_x)
 	var ground := world_streamer.surface_height_at(player.global_position)
 	if not is_nan(ground) and river_distance <= 6.5 and player.global_position.y <= ground + 2.2:
@@ -811,13 +704,58 @@ func _update_sky() -> void:
 	if not is_instance_valid(sun):
 		return
 	var angle := clock * TAU
-	sun.rotation.x = -angle
-	var daylight := clampf(sin(angle) * 1.2 + 0.15, 0.04, 1.2)
-	if is_instance_valid(climate_system):
-		daylight *= float(climate_system.snapshot().get("sunlight_multiplier", 1.0))
-	sun.light_energy = daylight
-	sun.light_color = Color(1.0, 0.72, 0.48).lerp(Color(1.0, 0.97, 0.88), clampf(daylight, 0, 1))
+	sun.rotation = Vector3(-angle, deg_to_rad(26.0), 0.0)
+	var sun_height := sin(angle)
+	var climate_snapshot: Dictionary = climate_system.snapshot() if is_instance_valid(climate_system) else {}
+	var daylight := clampf(sun_height * 1.15 + 0.08, 0.025, 1.15)
+	daylight *= float(climate_snapshot.get("sunlight_multiplier", 1.0))
+	var day_factor := smoothstep(-0.08, 0.22, sun_height)
+	var twilight := smoothstep(-0.16, 0.04, sun_height) * (1.0 - smoothstep(0.02, 0.34, sun_height))
+	var weather := String(climate_snapshot.get("weather", "CLEAR"))
+	var rainy := weather == "RAIN"
+	var foggy := weather == "FOG"
+	var overcast := rainy or foggy
+	sun.light_energy = daylight * (0.55 if overcast else 1.0)
+	sun.light_color = Color(1.0, 0.56, 0.34).lerp(Color(1.0, 0.95, 0.84), day_factor)
 	sun.shadow_enabled = quality_shadow_enabled and daylight > 0.12
+	if not is_instance_valid(world_environment):
+		return
+	var night_top := Color(0.020, 0.032, 0.075)
+	var day_top := Color(0.145, 0.315, 0.560)
+	var night_horizon := Color(0.045, 0.060, 0.110)
+	var day_horizon := Color(0.630, 0.755, 0.830)
+	var dusk_horizon := Color(0.880, 0.460, 0.250)
+	var sky_top := night_top.lerp(day_top, day_factor)
+	var sky_horizon := night_horizon.lerp(day_horizon, day_factor).lerp(dusk_horizon, twilight * 0.72)
+	if overcast:
+		var overcast_color := Color(0.42, 0.47, 0.52) * (0.25 + 0.75 * day_factor)
+		sky_top = sky_top.lerp(overcast_color, 0.65)
+		sky_horizon = sky_horizon.lerp(overcast_color.lightened(0.10), 0.65)
+	if is_instance_valid(sky_material):
+		sky_material.sky_top_color = sky_top
+		sky_material.sky_horizon_color = sky_horizon
+		sky_material.ground_horizon_color = sky_horizon.darkened(0.22)
+		sky_material.ground_bottom_color = Color(0.035, 0.045, 0.042).lerp(Color(0.070, 0.090, 0.075), day_factor)
+	var ambient_night := Color(0.105, 0.140, 0.225)
+	var ambient_day := Color(0.560, 0.600, 0.540)
+	var ambient := ambient_night.lerp(ambient_day, day_factor)
+	if overcast:
+		ambient = ambient.lerp(Color(0.44, 0.48, 0.50), 0.45)
+	world_environment.ambient_light_color = ambient
+	world_environment.ambient_light_energy = lerpf(0.30, 0.82, day_factor) * (0.80 if overcast else 1.0)
+	var fog_color := sky_horizon.lerp(Color(0.60, 0.68, 0.72), 0.35 * (1.0 - twilight))
+	if foggy:
+		fog_color = fog_color.lerp(Color(0.66, 0.71, 0.74), 0.5 * day_factor)
+	world_environment.fog_light_color = fog_color
+	var base_fog := 0.00125
+	if foggy:
+		base_fog = 0.0038
+	elif rainy:
+		base_fog = 0.0020
+	# Slightly thicker night air reads as depth; density stays bounded for mobile overdraw.
+	world_environment.fog_density = base_fog * lerpf(1.25, 1.0, day_factor)
+	world_environment.fog_sky_affect = 0.35 if foggy else 0.58
+	world_environment.tonemap_exposure = lerpf(0.95, 1.05, day_factor)
 
 func _dig_cave() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
