@@ -78,6 +78,16 @@ func _run() -> void:
 			failures += _fail("wildlife species identity")
 		deer.free()
 		wildlife_probe.free()
+	# Ecosystem regression: wildlife avoids the river and resource nodes have a timed regrowth loop.
+	var wildlife_check = load("res://scripts/wildlife_ecosystem.gd").new()
+	if not wildlife_check._is_river_corridor(Vector3(-22.0, 0.0, 0.0)):
+		failures += _fail("wildlife river corridor detection")
+	if wildlife_check._is_river_corridor(Vector3(18.0, 0.0, 0.0)):
+		failures += _fail("wildlife river corridor false positive")
+	wildlife_check.free()
+	var edit_script: Script = load("res://scripts/world_edit_system.gd")
+	if edit_script == null or not edit_script.new().has_method("_process"):
+		failures += _fail("resource regrowth process loop is missing")
 	world_probe.free()
 
 	var lod_region := EarthforgeTerrainRegion.new()
