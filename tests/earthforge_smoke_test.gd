@@ -65,6 +65,19 @@ func _run() -> void:
 			failures += _fail("rain emitter must start disabled until rainy weather")
 	if world_probe.world_environment == null or not world_probe.world_environment.fog_enabled:
 		failures += _fail("weather presentation requires a configured world environment")
+	# Wildlife regression: the mobile ecosystem must create lightweight, valid animal models.
+	var wildlife_script: Script = load("res://scripts/wildlife_ecosystem.gd")
+	if wildlife_script == null:
+		failures += _fail("wildlife ecosystem script could not load")
+	else:
+		var wildlife_probe = wildlife_script.new()
+		var deer := wildlife_probe._make_animal({"name": "DEER", "scale": 1.0, "color": Color(0.48, 0.29, 0.16)})
+		if deer.get_child_count() < 3:
+			failures += _fail("wildlife animal model is missing body/head/legs")
+		if deer.name != "DEER":
+			failures += _fail("wildlife species identity")
+		deer.free()
+		wildlife_probe.free()
 	world_probe.free()
 
 	var lod_region := EarthforgeTerrainRegion.new()
