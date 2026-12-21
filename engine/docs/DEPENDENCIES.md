@@ -1,0 +1,2 @@
+# Dependencies
+Current external runtime dependencies: none. Build requirements: C++20 compiler, CMake 3.22+, CTest. Future dependencies must record exact version, license, purpose, Android ARM64 support, maintenance status and build instructions.
