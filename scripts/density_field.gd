@@ -18,12 +18,17 @@ func configure(seed_value: int, chunk_origin: Vector3, chunk_dimensions: Vector3
 func sample_local(p: Vector3) -> float:
 	var world := origin + p
 	var floor_height := _surface_height(world.x, world.z)
-	var base := world.y - floor_height
+	# This field represents underground tunnel walls only. The terrain surface is
+	# already rendered and collided by EarthforgeTerrainRegion. Including
+	# (world.y - floor_height) here also extracts a second copy of the entire
+	# ground/air boundary; that duplicate shell floats through the camera and
+	# creates oversized cave collision planes. Keep the cave iso-surface local
+	# to the deterministic tunnel corridor instead.
 	var tunnel_center_y := floor_height - 13.0 + sin(world.x * 0.035) * 2.0
 	var tunnel_center_z := sin(world.x * 0.022 + float(world_seed % 97)) * 13.0
 	var tunnel_radius := 4.0 + 0.8 * sin(world.x * 0.07)
 	var tunnel_distance := Vector2(world.y - tunnel_center_y, world.z - tunnel_center_z).length() - tunnel_radius
-	var density := maxf(base, -tunnel_distance)
+	var density := -tunnel_distance
 
 	# Blend sparse edits into nearby samples. Without this support, a 4 m
 	# marching grid can skip 2 m edited cells and make DIG appear ineffective.
