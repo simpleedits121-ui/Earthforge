@@ -50,6 +50,8 @@ func _run() -> void:
 		failures += _fail("player grounded floor-snap configuration")
 	if probe_player.safe_margin <= 0.0:
 		failures += _fail("player collision safe margin")
+	if not String(world_probe._river_guidance()).contains("WEST"):
+		failures += _fail("low-water river guidance does not indicate the river direction")
 	# Phase 4 regression: weather presentation must use one bounded, non-physics GPU emitter.
 	world_probe._build_environment()
 	if not world_probe.has_method("_open_world_menu") or not world_probe.has_method("_create_new_world") or not world_probe.has_method("_on_world_menu_selected"):
