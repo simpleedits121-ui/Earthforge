@@ -176,7 +176,7 @@ func _input(event: InputEvent) -> void:
 				joy_origin = joystick_center if joystick_center != Vector2.ZERO else event.position
 				joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
 				_update_joystick_visual()
-			elif event.position.x >= viewport_size.x * 0.48 and event.position.y > 115.0 and event.position.y < viewport_size.y * 0.64 and touch_look_id == -1:
+			elif event.position.x >= viewport_size.x * 0.48 and event.position.y > 100.0 and event.position.y < viewport_size.y * 0.48 and touch_look_id == -1:
 				touch_look_id = event.index
 				last_look = event.position
 		else:
@@ -659,49 +659,19 @@ func _build_hud() -> void:
 	jump.offset_bottom = -35
 	jump.pressed.connect(func(): jump_requested = true)
 	layer.add_child(jump)
-	var eat := Button.new()
-	eat.text = "FORAGE"
-	eat.anchor_left = 1.0
-	eat.anchor_right = 1.0
-	eat.anchor_top = 1.0
-	eat.anchor_bottom = 1.0
-	eat.offset_left = -250
-	eat.offset_right = -145
-	eat.offset_top = -112
-	eat.offset_bottom = -35
-	eat.pressed.connect(_forage)
-	layer.add_child(eat)
-	var drink := Button.new()
-	drink.text = "DRINK"
-	drink.anchor_left = 1.0
-	drink.anchor_right = 1.0
-	drink.anchor_top = 1.0
-	drink.anchor_bottom = 1.0
-	drink.offset_left = -365
-	drink.offset_right = -260
-	drink.offset_top = -112
-	drink.offset_bottom = -35
-	drink.pressed.connect(_drink)
-	layer.add_child(drink)
-	var dig := Button.new()
-	dig.text = "DIG"
-	dig.anchor_left = 1.0
-	dig.anchor_right = 1.0
-	dig.anchor_top = 1.0
-	dig.anchor_bottom = 1.0
-	dig.offset_left = -130
-	dig.offset_right = -24
-	dig.offset_top = -225
-	dig.offset_bottom = -155
-	dig.pressed.connect(_dig_cave)
-	layer.add_child(dig)
-	var mine := _make_action_button(layer, "MINE", Vector2(-250, -225), Vector2(-145, -155), _mine_resource)
-	var build := _make_action_button(layer, "BUILD", Vector2(-365, -225), Vector2(-260, -155), _place_structure)
-	var remove := _make_action_button(layer, "REMOVE", Vector2(-480, -225), Vector2(-375, -155), _remove_structure)
-	var craft := _make_action_button(layer, "CRAFT", Vector2(-595, -225), Vector2(-490, -155), _craft_tool)
-	var sprint := _make_action_button(layer, "SPRINT", Vector2(-250, -305), Vector2(-145, -235), _toggle_sprint)
-	var rest := _make_action_button(layer, "REST", Vector2(-365, -305), Vector2(-260, -235), _rest_at_camp)
-	_make_action_button(layer, "BLENDER", Vector2(-145, -305), Vector2(-24, -235), _export_blender_snapshot)
+	# Compact four-column touch action grid. The previous 595 px-wide layout
+	# placed several controls outside narrow phone screens.
+	_make_action_button(layer, "JUMP", Vector2(-310, -166), Vector2(-234, -120), func(): jump_requested = true)
+	_make_action_button(layer, "DIG", Vector2(-232, -166), Vector2(-156, -120), _dig_cave)
+	_make_action_button(layer, "MINE", Vector2(-154, -166), Vector2(-78, -120), _mine_resource)
+	_make_action_button(layer, "BUILD", Vector2(-76, -166), Vector2(-2, -120), _place_structure)
+	_make_action_button(layer, "SPRINT", Vector2(-310, -116), Vector2(-234, -70), _toggle_sprint)
+	_make_action_button(layer, "REMOVE", Vector2(-232, -116), Vector2(-156, -70), _remove_structure)
+	_make_action_button(layer, "CRAFT", Vector2(-154, -116), Vector2(-78, -70), _craft_tool)
+	_make_action_button(layer, "FORAGE", Vector2(-76, -116), Vector2(-2, -70), _forage)
+	_make_action_button(layer, "DRINK", Vector2(-310, -66), Vector2(-234, -20), _drink)
+	_make_action_button(layer, "REST", Vector2(-232, -66), Vector2(-156, -20), _rest_at_camp)
+	_make_action_button(layer, "BLENDER", Vector2(-154, -66), Vector2(-78, -20), _export_blender_snapshot)
 
 func _joystick_style(fill: Color, border_color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
