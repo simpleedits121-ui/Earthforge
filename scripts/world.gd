@@ -51,6 +51,7 @@ var weather_particles: GPUParticles3D
 var world_day := 0
 var world_menu: PopupMenu
 var world_menu_slots: Dictionary = {}
+var progression: EarthforgeProgression
 
 func _ready() -> void:
 	rng.seed = 481516
@@ -64,6 +65,9 @@ func _ready() -> void:
 	climate_system = EarthforgeClimateSystem.new()
 	climate_system.configure(481516, world_day)
 	add_child(climate_system)
+	progression = EarthforgeProgression.new()
+	progression.name = "Progression"
+	add_child(progression)
 	_load_world_state()
 	var wildlife := preload("res://scripts/wildlife_ecosystem.gd").new()
 	wildlife.name = "WildlifeEcosystem"
@@ -93,6 +97,8 @@ func _process(delta: float) -> void:
 	if world_save_timer >= 30.0:
 		world_save_timer = 0.0
 		_save_world_state()
+	if is_instance_valid(progression):
+		progression.update_survival(hunger, thirst, warmth, stamina, world_day)
 	if is_instance_valid(status_label):
 		status_label.text = "FOOD %03d   WATER %03d   WARMTH %03d   STAMINA %03d" % [int(hunger), int(thirst), int(warmth), int(stamina)]
 		if is_instance_valid(performance_label) and is_instance_valid(performance_governor):
@@ -712,6 +718,7 @@ func _rest_at_camp() -> void:
 	thirst = maxf(0.0, thirst - 6.0)
 	stamina = 100.0
 	warmth = minf(100.0, warmth + 18.0)
+	progression.record_event("rest", 1)
 	hint_label.text = "You caught your breath and recovered some warmth."
 
 func _forage() -> void:
@@ -720,6 +727,7 @@ func _forage() -> void:
 	var gathered := edit_system.harvest_nearest(player.global_position, 5.0, "herb")
 	if gathered.begins_with("herb "):
 		hunger = minf(100.0, hunger + 24.0)
+		progression.record_event("forage", 1)
 		hint_label.text = "Foraged edible wild herbs. " + gathered
 	else:
 		hint_label.text = "Move close to a visible green herb and forage."
@@ -742,6 +750,7 @@ func _drink() -> void:
 	var ground := world_streamer.surface_height_at(player.global_position)
 	if not is_nan(ground) and river_distance <= 6.5 and player.global_position.y <= ground + 2.2:
 		thirst = minf(100.0, thirst + 35.0)
+		progression.record_event("drink", 1)
 		hint_label.text = "You drank from the river. Untreated water may carry risk."
 	else:
 		hint_label.text = "Move to the riverbank before drinking."
@@ -766,6 +775,7 @@ func _dig_cave() -> void:
 	var surface_changed := world_streamer.excavate_surface(surface_target, 2.8, 8.0)
 	var cave_changed := world_streamer.connect_surface_to_cave(surface_target, 2.2, 15.0)
 	if surface_changed > 0 and cave_changed > 0:
+		progression.record_event("excavation", 1)
 		hint_label.text = "Surface shaft excavated and connected into the underground density field."
 	elif surface_changed > 0:
 		hint_label.text = "Surface excavated. Terrain edit saved."
@@ -793,7 +803,11 @@ func _mine_resource() -> void:
 	if not is_instance_valid(edit_system) or not is_instance_valid(player):
 		return
 	var result := edit_system.harvest_nearest(player.global_position)
-	hint_label.text = "Collected " + result if not result.is_empty() else "No resource node nearby. Move closer."
+	if not result.is_empty():
+		progression.record_event("harvest", 1)
+		hint_label.text = "Collected " + result
+	else:
+		hint_label.text = "No resource node nearby. Move closer."
 
 func _place_structure() -> void:
 	if not is_instance_valid(edit_system) or not is_instance_valid(player):
@@ -801,6 +815,7 @@ func _place_structure() -> void:
 	var forward := -camera.global_transform.basis.z
 	var target := player.global_position + Vector3(forward.x, 0.0, forward.z).normalized() * 4.0
 	if edit_system.place_structure(target):
+		progression.record_event("build", 1)
 		hint_label.text = "Wood foundation placed and saved."
 	else:
 		hint_label.text = "Cannot build outside a loaded region."
@@ -817,6 +832,7 @@ func _craft_tool() -> void:
 	if not is_instance_valid(edit_system):
 		return
 	if edit_system.craft_pickaxe():
+		progression.record_event("craft", 1)
 		hint_label.text = "Pickaxe crafted. 100% durability."
 	else:
 		hint_label.text = "Pickaxe needs 3 wood and 2 stone."
@@ -932,6 +948,8 @@ func _save_world_state() -> bool:
 	state["thirst"] = thirst
 	state["warmth"] = warmth
 	state["stamina"] = stamina
+	if is_instance_valid(progression):
+		state["progression"] = progression.export_state()
 	state["player_position"] = [player.global_position.x, player.global_position.y, player.global_position.z]
 	state["player_rotation_y"] = player.rotation.y
 	state["camera_rotation_x"] = camera.rotation.x
@@ -958,6 +976,8 @@ func _load_world_state() -> void:
 	thirst = clampf(float(state.get("thirst", thirst)), 0.0, 100.0)
 	warmth = clampf(float(state.get("warmth", warmth)), 0.0, 100.0)
 	stamina = clampf(float(state.get("stamina", stamina)), 0.0, 100.0)
+	if is_instance_valid(progression):
+		progression.import_state(state.get("progression", {}))
 	var saved_position = state.get("player_position", [])
 	if saved_position is Array and saved_position.size() == 3:
 		player.position = Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))

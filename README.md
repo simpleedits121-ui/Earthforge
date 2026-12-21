@@ -63,3 +63,12 @@ All prototype APKs use the permanent application ID `com.simpleedits121.earthfor
 - Wildlife flees when the player approaches and steers clear of the river corridor.
 - Harvested region resources are timestamped and can regrow after five in-game-independent real-time minutes while their region is loaded. The timestamp is stored in the region delta so the regrowth timer survives a reload.
 - This is a lightweight prototype ecosystem: animal behaviour is simple roaming/fleeing, not a full food-chain or population simulation.
+
+
+## Expedition progression bundle
+
+- Four milestone objectives track gathering supplies, establishing shelter, crafting a field tool and opening the underground.
+- Progress is awarded only after successful gameplay actions, not button presses.
+- Objective counters, milestone completion, survival-day count and best stamina are stored in the existing player snapshot and restored per save slot.
+- A standalone headless regression test covers progress, completion and save/load round trips.
+- This is a first progression layer, not a complete NPC quest or reward economy.
