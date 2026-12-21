@@ -915,6 +915,18 @@ func _test_streamer_excavation_cave_and_persistence() -> void:
 			var ev := east_vertices[i * rows]
 			shared_mismatch = maxf(shared_mismatch, absf(wv.y - ev.y))
 	_check(shared_mismatch < 0.001, "shared boundary heights diverged after excavation: %f" % shared_mismatch)
+	# A free-direction density carve that straddles a vertical chunk edge must
+	# update both local fields, not stop at the region selected by its centre.
+	var cave_boundary_point := Vector3(63.5, -10.0, 32.0)
+	var cave_boundary_changed := streamer.carve_cave(cave_boundary_point, 4.0)
+	_check(cave_boundary_changed > 0, "boundary cave carve did not change density cells")
+	var west_density: EarthforgeDensityField = streamer._density_fields[key_center]
+	var east_density: EarthforgeDensityField = streamer._density_fields[key_east]
+	_check(not west_density.export_deltas().is_empty(), "west density chunk did not receive boundary carve cells")
+	_check(not east_density.export_deltas().is_empty(), "east density chunk did not receive boundary carve cells")
+	var west_boundary_sample := west_density.sample_local(cave_boundary_point - west_density.origin)
+	var east_boundary_sample := east_density.sample_local(cave_boundary_point - east_density.origin)
+	_check(west_boundary_sample > EarthforgeDensityField.ISO_LEVEL and east_boundary_sample > EarthforgeDensityField.ISO_LEVEL, "boundary carve is not continuous in both density chunks")
 	# Record persisted state, unload everything by moving far away, then reload.
 	var saved_field_deltas := field.export_deltas()
 	var expected_center_height := streamer.surface_height_at(Vector3(dig_world_x, 0.0, dig_world_z))

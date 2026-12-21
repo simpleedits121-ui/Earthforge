@@ -901,8 +901,11 @@ func _use_healing_item() -> void:
 func _river_guidance() -> String:
 	if not is_instance_valid(player):
 		return "RIVER LOCATION UNKNOWN"
-	var river_center_x := EarthforgeTerrainRegion.river_center_x(player.global_position.z)
-	var offset := river_center_x - player.global_position.x
+	# Regression probes can call this helper before adding the player to the tree;
+	# use its local transform in that case instead of asking Godot for a global one.
+	var player_position := player.global_position if player.is_inside_tree() else player.position
+	var river_center_x := EarthforgeTerrainRegion.river_center_x(player_position.z)
+	var offset := river_center_x - player_position.x
 	var distance := absf(offset)
 	if distance <= 6.5:
 		return "RIVERBANK • TAP DRINK"
@@ -983,21 +986,32 @@ func _update_sky() -> void:
 	world_environment.tonemap_exposure = lerpf(0.95, 1.05, day_factor)
 
 func _dig_cave() -> void:
-	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
+	if not is_instance_valid(player) or not is_instance_valid(camera) or not is_instance_valid(world_streamer):
 		return
-	var forward := -camera.global_transform.basis.z
-	var surface_target := player.global_position + forward * 3.0
-	var surface_changed := world_streamer.excavate_surface(surface_target, 2.8, 8.0)
-	var cave_changed := world_streamer.connect_surface_to_cave(surface_target, 2.2, 15.0)
+	var origin := camera.global_position
+	var forward := -camera.global_transform.basis.z.normalized()
+	var endpoint := origin + forward * 18.0
+	var query := PhysicsRayQueryParameters3D.create(origin, endpoint)
+	query.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var target: Vector3 = hit.get("position", endpoint)
+	var collider = hit.get("collider", null)
+	var is_surface := collider is StaticBody3D and String(collider.name).begins_with("TerrainCollision")
+	var is_cave := collider is StaticBody3D and String(collider.name).begins_with("CaveCollision")
+	var surface_changed := 0
+	var cave_changed := world_streamer.carve_cave(target, 2.2)
+	if is_surface:
+		surface_changed = world_streamer.excavate_surface(target, 2.8, 8.0)
+		cave_changed += world_streamer.connect_surface_to_cave(target, 2.2, 15.0)
 	if surface_changed > 0 and cave_changed > 0:
 		progression.record_event("excavation", 1)
-		hint_label.text = "Surface shaft excavated and connected into the underground density field."
+		hint_label.text = "Terrain excavated at the aim point and connected to the underground."
 	elif surface_changed > 0:
 		hint_label.text = "Surface excavated. Terrain edit saved."
 	elif cave_changed > 0:
-		hint_label.text = "Underground density carved."
+		hint_label.text = "Density terrain carved in the aimed direction." if is_cave or not hit.is_empty() else "Underground density edited ahead."
 	else:
-		hint_label.text = "No loaded region here yet. Explore and try again."
+		hint_label.text = "Aim at loaded terrain or an underground wall to dig."
 
 func _make_action_button(layer: CanvasLayer, caption: String, top_left: Vector2, bottom_right: Vector2, action: Callable) -> Button:
 	var button := Button.new()

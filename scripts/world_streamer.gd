@@ -391,17 +391,27 @@ func _exit_tree() -> void:
 		_worker_running = false
 
 func carve_cave(world_position: Vector3, radius: float = 2.0) -> int:
-	var key := world_to_region(world_position)
-	if not _density_fields.has(key):
-		return 0
-	var field: EarthforgeDensityField = _density_fields[key]
-	var local := world_position - Vector3(float(key.x) * region_size, CAVE_ORIGIN_Y, float(key.y) * region_size)
-	var changed := field.carve_sphere(local, radius)
-	if changed > 0:
-		if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):
-			_assembly_budget.enqueue(String(_regions[key].name), "cave_mesh", Callable(_cave_chunks[key], "rebuild").bind(field))
-		_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
-		_delta_store.save_region(key)
+	var safe_radius := clampf(radius, EarthforgeDensityField.CELL_SIZE, 8.0)
+	var min_key := world_to_region(world_position - Vector3(safe_radius, 0.0, safe_radius))
+	var max_key := world_to_region(world_position + Vector3(safe_radius, 0.0, safe_radius))
+	var changed := 0
+	for z in range(min_key.y, max_key.y + 1):
+		for x in range(min_key.x, max_key.x + 1):
+			var key := Vector2i(x, z)
+			if not _density_fields.has(key):
+				continue
+			var field: EarthforgeDensityField = _density_fields[key]
+			var local := world_position - field.origin
+			# The same world-space sphere is rasterized into every loaded density
+			# chunk it overlaps, so the saved edits and rebuilt meshes meet at seams.
+			var chunk_changed := field.carve_sphere(local, safe_radius)
+			if chunk_changed <= 0:
+				continue
+			changed += chunk_changed
+			if _cave_chunks.has(key) and is_instance_valid(_cave_chunks[key]):
+				_cave_chunks[key].request_rebuild(field)
+			_delta_store.mark_dirty(key, "caves", "cells", field.export_deltas())
+			_delta_store.save_region(key)
 	return changed
 
 func excavate_surface(world_position: Vector3, radius: float = 2.0, depth: float = 1.5) -> int:
