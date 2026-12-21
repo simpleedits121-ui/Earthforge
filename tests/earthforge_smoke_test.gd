@@ -50,6 +50,17 @@ func _run() -> void:
 		failures += _fail("player grounded floor-snap configuration")
 	if probe_player.safe_margin <= 0.0:
 		failures += _fail("player collision safe margin")
+	# Phase 4 regression: weather presentation must use one bounded, non-physics GPU emitter.
+	world_probe._build_environment()
+	if world_probe.weather_particles == null:
+		failures += _fail("weather rain emitter was not created")
+	else:
+		if world_probe.weather_particles.amount > 500 or world_probe.weather_particles.amount <= 0:
+			failures += _fail("weather rain particle budget must remain bounded")
+		if world_probe.weather_particles.emitting:
+			failures += _fail("rain emitter must start disabled until rainy weather")
+	if world_probe.world_environment == null or not world_probe.world_environment.fog_enabled:
+		failures += _fail("weather presentation requires a configured world environment")
 	world_probe.free()
 
 	var lod_region := EarthforgeTerrainRegion.new()

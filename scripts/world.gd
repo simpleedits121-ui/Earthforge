@@ -44,6 +44,8 @@ var inventory_label: Label
 var spawn_ready := false
 var live_update_manager: EarthforgeLiveUpdateManager
 var climate_system: EarthforgeClimateSystem
+var world_environment: Environment
+var weather_particles: GPUParticles3D
 var world_day := 0
 
 func _ready() -> void:
@@ -77,6 +79,7 @@ func _process(delta: float) -> void:
 	var daylight := maxf(0.0, sin(clock * TAU))
 	warmth = clampf(warmth + (daylight - 0.30 + float(climate.get("warmth_modifier", 0.0))) * delta * 0.45, 0.0, 100.0)
 	_update_sky()
+	_update_weather_presentation(climate)
 	world_save_timer += delta
 	if world_save_timer >= 30.0:
 		world_save_timer = 0.0
@@ -253,7 +256,9 @@ func _build_environment() -> void:
 	env.ssr_enabled = false
 	env.ssil_enabled = false
 	world_env.environment = env
+	world_environment = env
 	add_child(world_env)
+	_build_weather_effects()
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-42, -28, 0)
 	sun.light_energy = 1.45
@@ -261,6 +266,53 @@ func _build_environment() -> void:
 	sun.shadow_enabled = false
 	sun.directional_shadow_max_distance = 42.0
 	add_child(sun)
+
+
+func _build_weather_effects() -> void:
+	# A single bounded GPU particle emitter provides visible rain without spawning
+	# hundreds of physics nodes. It is disabled outside rainy weather.
+	weather_particles = GPUParticles3D.new()
+	weather_particles.name = "WeatherRain"
+	weather_particles.amount = 420
+	weather_particles.lifetime = 1.15
+	weather_particles.explosiveness = 0.0
+	weather_particles.randomness = 0.35
+	weather_particles.emitting = false
+	var process_material := ParticleProcessMaterial.new()
+	process_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	process_material.emission_box_extents = Vector3(28.0, 9.0, 28.0)
+	process_material.direction = Vector3(0.08, -1.0, 0.0)
+	process_material.spread = 5.0
+	process_material.initial_velocity_min = 15.0
+	process_material.initial_velocity_max = 21.0
+	process_material.gravity = Vector3(0.0, -9.8, 0.0)
+	process_material.scale_min = 0.65
+	process_material.scale_max = 1.0
+	weather_particles.process_material = process_material
+	var drop_mesh := QuadMesh.new()
+	drop_mesh.size = Vector2(0.025, 0.62)
+	var drop_material := StandardMaterial3D.new()
+	drop_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	drop_material.albedo_color = Color(0.68, 0.82, 0.94, 0.72)
+	drop_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	drop_mesh.material = drop_material
+	weather_particles.draw_pass_1 = drop_mesh
+	weather_particles.visibility_aabb = AABB(Vector3(-32.0, -12.0, -32.0), Vector3(64.0, 24.0, 64.0))
+	add_child(weather_particles)
+
+func _update_weather_presentation(climate: Dictionary) -> void:
+	if not is_instance_valid(world_environment):
+		return
+	var weather := String(climate_system.snapshot().get("weather", "CLEAR")) if is_instance_valid(climate_system) else "CLEAR"
+	var rainy := weather == "RAIN"
+	var foggy := weather == "FOG"
+	world_environment.fog_density = 0.0038 if foggy else (0.0018 if rainy else 0.00125)
+	world_environment.ambient_light_energy = 0.62 if rainy or foggy else 0.78
+	if is_instance_valid(weather_particles):
+		weather_particles.emitting = rainy
+		if is_instance_valid(player):
+			weather_particles.global_position = player.global_position + Vector3(0.0, 7.0, 0.0)
 
 func _height(x: float, z: float) -> float:
 	var broad := sin(x * 0.021 + float(481516 % 31)) * 4.2 + cos(z * 0.026) * 3.6
