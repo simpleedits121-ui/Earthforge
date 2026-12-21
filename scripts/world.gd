@@ -13,6 +13,8 @@ const WORLD_SNAPSHOT_EXPORTER = preload("res://scripts/world_snapshot_exporter.g
 
 var player: CharacterBody3D
 var camera: Camera3D
+var camera_pivot: Node3D
+var camera_yaw := 0.0
 var sun: DirectionalLight3D
 var clock := 0.28
 var hunger := 100.0
@@ -147,16 +149,15 @@ func _physics_process(delta: float) -> void:
 	if joy_vector.length() > 0.12:
 		input_dir = joy_vector
 	input_dir = input_dir.limit_length(1.0)
-	var forward := -player.global_transform.basis.z
-	var right := player.global_transform.basis.x
-	forward.y = 0.0
-	right.y = 0.0
-	var direction := (right.normalized() * input_dir.x + forward.normalized() * -input_dir.y).normalized()
+	_sync_camera_pivot()
+	var input_strength := minf(input_dir.length(), 1.0)
+	var direction := _camera_relative_move_direction(input_dir)
 	if direction.length_squared() > 0.001:
 		var target_yaw := atan2(-direction.x, -direction.z)
-		player.rotation.y = lerp_angle(player.rotation.y, target_yaw, minf(delta * 10.0, 1.0))
-	var wants_sprint := (sprint_toggle or Input.is_action_pressed("sprint")) and input_dir.length() > 0.15 and stamina > 1.0
-	var movement_speed := SPRINT_SPEED if wants_sprint else MOVE_SPEED
+		player.rotation.y = lerp_angle(player.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
+		_sync_camera_pivot()
+	var wants_sprint := (sprint_toggle or Input.is_action_pressed("sprint")) and input_strength > 0.15 and stamina > 1.0
+	var movement_speed := (SPRINT_SPEED if wants_sprint else MOVE_SPEED) * input_strength
 	if wants_sprint:
 		stamina = maxf(0.0, stamina - STAMINA_DRAIN * delta)
 	else:
@@ -170,6 +171,7 @@ func _physics_process(delta: float) -> void:
 		elif player.velocity.y < 0.0:
 			player.velocity.y = 0.0
 	else:
+		jump_requested = false
 		player.velocity.y -= 9.8 * delta
 	player.move_and_slide()
 	# Keep the camera's touch-controlled pitch; looking at the player every frame
@@ -180,11 +182,12 @@ func _input(event: InputEvent) -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.x < viewport_size.x * 0.48 and joy_touch_id == -1:
+			var joystick_zone := Rect2(Vector2(18.0, viewport_size.y - 350.0), Vector2(190.0, 170.0))
+			if joystick_zone.has_point(event.position) and joy_touch_id == -1:
 				joy_touch_id = event.index
 				joy_active = true
-				joy_origin = joystick_center if joystick_center != Vector2.ZERO else event.position
-				joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
+				joy_origin = joystick_center
+				joy_vector = ((event.position - joy_origin) / 62.0).limit_length(1.0)
 				_update_joystick_visual()
 			elif event.position.x >= viewport_size.x * 0.48 and event.position.y > 100.0 and event.position.y < viewport_size.y * 0.48 and touch_look_id == -1:
 				touch_look_id = event.index
@@ -199,11 +202,12 @@ func _input(event: InputEvent) -> void:
 				_update_joystick_visual()
 	elif event is InputEventScreenDrag:
 		if event.index == touch_look_id and is_instance_valid(player) and is_instance_valid(camera):
-			player.rotate_y(-event.relative.x * 0.004)
+			camera_yaw = wrapf(camera_yaw - event.relative.x * 0.004, -PI, PI)
+			camera_pivot.rotation.y = camera_yaw - player.rotation.y
 			camera.rotate_x(-event.relative.y * 0.004)
-			camera.rotation.x = clampf(camera.rotation.x, -1.15, 1.15)
+			camera.rotation.x = clampf(camera.rotation.x, -1.05, 0.65)
 		elif event.index == joy_touch_id:
-			joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
+			joy_vector = ((event.position - joy_origin) / 62.0).limit_length(1.0)
 			_update_joystick_visual()
 
 func _setup_input() -> void:
@@ -501,6 +505,11 @@ func _build_player() -> void:
 	body_mesh.material_override = _mat(Color(0.68, 0.39, 0.20))
 	body_mesh.visible = true
 	player.add_child(body_mesh)
+	camera_yaw = player.rotation.y
+	camera_pivot = Node3D.new()
+	camera_pivot.name = "CameraPivot"
+	camera_pivot.position = Vector3(0.0, 1.55, 0.0)
+	player.add_child(camera_pivot)
 	camera = Camera3D.new()
 	var head := MeshInstance3D.new()
 	var head_mesh := SphereMesh.new()
@@ -517,12 +526,12 @@ func _build_player() -> void:
 	pack.position = Vector3(0.0, 1.02, 0.27)
 	pack.material_override = _mat(Color(0.16, 0.22, 0.16))
 	player.add_child(pack)
-	camera.position = Vector3(0.0, 2.65, 5.8)
+	camera.position = Vector3(0.0, 1.10, 5.8)
 	camera.rotation.x = deg_to_rad(-13.0)
 	camera.current = true
 	camera.fov = 72.0
 	camera.far = 420.0
-	player.add_child(camera)
+	camera_pivot.add_child(camera)
 	add_child(player)
 
 func _build_hud() -> void:
@@ -564,21 +573,21 @@ func _build_hud() -> void:
 	layer.add_child(hint_label)
 	var pad := Panel.new()
 	pad.name = "MovementJoystick"
-	pad.position = Vector2(34, -224)
+	pad.position = Vector2(28, -340)
 	pad.anchor_top = 1.0
 	pad.anchor_bottom = 1.0
-	pad.size = Vector2(176, 176)
+	pad.size = Vector2(160, 160)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_theme_stylebox_override("panel", _joystick_style(Color(0.08, 0.12, 0.13, 0.34), Color(0.85, 0.91, 0.82, 0.48)))
 	layer.add_child(pad)
 	var knob := Panel.new()
-	knob.position = Vector2(54, 54)
+	knob.position = Vector2(46, 46)
 	knob.size = Vector2(68, 68)
 	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	knob.add_theme_stylebox_override("panel", _joystick_style(Color(0.55, 0.68, 0.52, 0.78), Color(0.92, 0.96, 0.86, 0.9)))
 	pad.add_child(knob)
 	joystick_knob = knob
-	joystick_center = Vector2(122, get_viewport().get_visible_rect().size.y - 136)
+	joystick_center = Vector2(108, get_viewport().get_visible_rect().size.y - 260)
 	var control_hint := Label.new()
 	control_hint.text = "MOVE ◀ ▲ ▼ ▶     DRAG RIGHT SIDE TO ROTATE / LOOK"
 	control_hint.anchor_left = 0.5
@@ -701,7 +710,16 @@ func _joystick_style(fill: Color, border_color: Color) -> StyleBoxFlat:
 func _update_joystick_visual() -> void:
 	if not is_instance_valid(joystick_knob):
 		return
-	joystick_knob.position = Vector2(54, 54) + joy_vector * 42.0
+	joystick_knob.position = Vector2(46, 46) + joy_vector * 38.0
+
+func _camera_relative_move_direction(input_dir: Vector2) -> Vector3:
+	var forward := Vector3(0.0, 0.0, -1.0).rotated(Vector3.UP, camera_yaw)
+	var right := Vector3.RIGHT.rotated(Vector3.UP, camera_yaw)
+	return (right * input_dir.x + forward * -input_dir.y).normalized()
+
+func _sync_camera_pivot() -> void:
+	if is_instance_valid(camera_pivot) and is_instance_valid(player):
+		camera_pivot.rotation.y = camera_yaw - player.rotation.y
 
 func _export_blender_snapshot() -> void:
 	if not is_instance_valid(hint_label):
@@ -990,7 +1008,9 @@ func _load_world_state() -> void:
 	if saved_position is Array and saved_position.size() == 3:
 		player.position = Vector3(float(saved_position[0]), float(saved_position[1]), float(saved_position[2]))
 	player.rotation.y = float(state.get("player_rotation_y", player.rotation.y))
-	camera.rotation.x = clampf(float(state.get("camera_rotation_x", camera.rotation.x)), -1.15, 1.15)
+	camera_yaw = player.rotation.y
+	_sync_camera_pivot()
+	camera.rotation.x = clampf(float(state.get("camera_rotation_x", camera.rotation.x)), -1.05, 0.65)
 
 func _exit_tree() -> void:
 	_save_world_state()
