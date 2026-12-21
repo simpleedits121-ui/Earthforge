@@ -27,6 +27,8 @@ var joy_active := false
 var joystick_knob: Control
 var joystick_center := Vector2.ZERO
 var touch_look_id := -1
+var joy_touch_id := -1
+var jump_requested := false
 var last_look := Vector2.ZERO
 var status_label: Label
 var time_label: Label
@@ -152,8 +154,9 @@ func _physics_process(delta: float) -> void:
 	player.velocity.x = direction.x * movement_speed
 	player.velocity.z = direction.z * movement_speed
 	if player.is_on_floor():
-		if Input.is_action_just_pressed("jump"):
+		if Input.is_action_just_pressed("jump") or jump_requested:
 			player.velocity.y = JUMP_VELOCITY
+			jump_requested = false
 		elif player.velocity.y < 0.0:
 			player.velocity.y = 0.0
 	else:
@@ -162,31 +165,34 @@ func _physics_process(delta: float) -> void:
 	# Keep the camera's touch-controlled pitch; looking at the player every frame
 	# overwrote drag input and made the mobile camera feel unresponsive.
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	# Track each finger independently; releasing another finger must not cancel movement.
+	var viewport_size := get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48:
+			if event.position.x < viewport_size.x * 0.48 and joy_touch_id == -1:
+				joy_touch_id = event.index
 				joy_active = true
 				joy_origin = joystick_center if joystick_center != Vector2.ZERO else event.position
 				joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
 				_update_joystick_visual()
-			else:
+			elif event.position.x >= viewport_size.x * 0.48 and event.position.y > 115.0 and event.position.y < viewport_size.y * 0.64 and touch_look_id == -1:
 				touch_look_id = event.index
 				last_look = event.position
 		else:
 			if event.index == touch_look_id:
 				touch_look_id = -1
-			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48:
+			if event.index == joy_touch_id:
+				joy_touch_id = -1
 				joy_active = false
 				joy_vector = Vector2.ZERO
 				_update_joystick_visual()
 	elif event is InputEventScreenDrag:
-		if event.index == touch_look_id:
-			if is_instance_valid(player):
-				player.rotate_y(-event.relative.x * 0.004)
-				camera.rotate_x(-event.relative.y * 0.004)
-				camera.rotation.x = clampf(camera.rotation.x, -1.15, 1.15)
-		elif joy_active:
+		if event.index == touch_look_id and is_instance_valid(player) and is_instance_valid(camera):
+			player.rotate_y(-event.relative.x * 0.004)
+			camera.rotate_x(-event.relative.y * 0.004)
+			camera.rotation.x = clampf(camera.rotation.x, -1.15, 1.15)
+		elif event.index == joy_touch_id:
 			joy_vector = ((event.position - joy_origin) / 74.0).limit_length(1.0)
 			_update_joystick_visual()
 
@@ -651,7 +657,7 @@ func _build_hud() -> void:
 	jump.offset_right = -24
 	jump.offset_top = -145
 	jump.offset_bottom = -35
-	jump.pressed.connect(func(): player.velocity.y = JUMP_VELOCITY)
+	jump.pressed.connect(func(): jump_requested = true)
 	layer.add_child(jump)
 	var eat := Button.new()
 	eat.text = "FORAGE"
