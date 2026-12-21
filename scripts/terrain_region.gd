@@ -124,12 +124,38 @@ static func _ridged(x: float, z: float, seed_value: int, octaves: int, salt: flo
 static func _height_base(x: float, z: float, seed_value: int) -> float:
 	var sx := x + float(seed_value % 4099) * 0.713
 	var sz := z + float(posmod(int(floor(float(seed_value) / 7.0)), 4093)) * 0.537
-	var rolling := _fbm(sx * 0.0062, sz * 0.0062, seed_value, 4, 11.0) * 30.0
-	var ridge_mask := smoothstep(-0.08, 0.28, _noise2(sx * 0.0042 + 5.3, sz * 0.0042 - 2.1, seed_value, 61.0))
-	var ridges := (_ridged(sx * 0.014 + 3.1, sz * 0.014 - 1.7, seed_value, 3, 23.0) - 0.22) * 10.5 * ridge_mask
-	var hills := _fbm(sx * 0.043, sz * 0.043, seed_value, 2, 37.0) * 3.8
-	var detail := _noise2(sx * 0.185, sz * 0.185, seed_value, 51.0) * 0.34
-	var height := 4.6 + rolling + ridges + hills + detail
+
+	# Domain warping breaks up the repeated concentric/noise-bump appearance.
+	# Two low-frequency fields bend the coordinates of the regional landforms.
+	var warp_x := _fbm(sx * 0.0021, sz * 0.0021, seed_value, 3, 101.0) * 72.0
+	var warp_z := _fbm(sx * 0.0021, sz * 0.0021, seed_value, 3, 119.0) * 72.0
+	var wx := sx + warp_x
+	var wz := sz + warp_z
+
+	# Continental relief establishes broad basins and elevated land masses.
+	var continental := _fbm(wx * 0.00115, wz * 0.00115, seed_value, 4, 11.0) * 48.0
+
+	# Wide rolling uplands create long hills and valleys rather than tiny humps.
+	var rolling := _fbm(wx * 0.0046, wz * 0.0046, seed_value, 5, 29.0) * 76.0
+
+	# A broad mountain-belt mask controls where tall, connected ranges emerge.
+	# Ridged multifractal noise then forms irregular crests and secondary spurs.
+	var mountain_field := _fbm(wx * 0.0019 + 7.1, wz * 0.0019 - 3.4, seed_value, 3, 61.0)
+	var mountain_mask := smoothstep(-0.10, 0.34, mountain_field)
+	var ridge_shape := _ridged(wx * 0.0085 + 3.1, wz * 0.0085 - 1.7, seed_value, 5, 23.0)
+	var ridges := pow(clampf(ridge_shape, 0.0, 1.0), 1.35) * 205.0 * mountain_mask
+
+	# Foothills and smaller land undulations blend the ranges into the plains.
+	var foothills := _fbm(wx * 0.017, wz * 0.017, seed_value, 3, 37.0) * 19.0
+	var detail := _noise2(wx * 0.075, wz * 0.075, seed_value, 51.0) * 1.35
+	var height := 18.0 + continental + rolling + ridges + foothills + detail
+
+	# A broad drainage signal cuts softer valleys through the uplands. The
+	# dedicated river corridor below remains the authoritative water channel.
+	var drainage := absf(_fbm(wx * 0.0034, wz * 0.0034, seed_value, 3, 83.0))
+	var drainage_cut := pow(smoothstep(0.12, 0.46, drainage), 2.0) * 12.0
+	height -= drainage_cut
+
 	# Carve the river corridor into a smooth valley with a submerged bed.
 	var bank_distance := absf(x - river_center_x(z))
 	var level := river_level(z)
@@ -226,7 +252,7 @@ static func generate_surface_data(size: float, seed_value: int, region_coord: Ve
 				dz = (heights[(z + 1) * rows + x] - heights[(z - 1) * rows + x]) / (2.0 * step)
 			vertices.append(Vector3(float(x) * step, h, float(z) * step))
 			normals.append(Vector3(-dx, 1.0, -dz).normalized())
-			var shade := clampf(0.58 + smoothstep(-1.5, 14.0, h) * 0.42, 0.45, 1.0)
+			var shade := clampf(0.58 + smoothstep(0.0, 110.0, h) * 0.42, 0.45, 1.0)
 			var river_distance := absf(wx - river_center_x(wz))
 			var wet := 1.0 - smoothstep(RIVER_HALF_WIDTH - 1.0, RIVER_HALF_WIDTH + 1.2, river_distance)
 			shade *= 1.0 - wet * 0.22
