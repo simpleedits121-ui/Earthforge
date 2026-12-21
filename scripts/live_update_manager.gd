@@ -14,6 +14,8 @@ var _request: HTTPRequest
 var _phase := ""
 var _expected_digest := ""
 var _target_commit := ""
+var _busy := false
+var _poll_timer: Timer
 
 func _ready() -> void:
 	_request = HTTPRequest.new()
@@ -21,11 +23,18 @@ func _ready() -> void:
 	_request.max_redirects = 8
 	add_child(_request)
 	_request.request_completed.connect(_on_request_completed)
+	_poll_timer = Timer.new()
+	_poll_timer.name = "LiveUpdatePollTimer"
+	_poll_timer.wait_time = 60.0
+	_poll_timer.one_shot = false
+	add_child(_poll_timer)
+	_poll_timer.timeout.connect(refresh)
+	_poll_timer.start(5.0)
 
 func refresh() -> void:
-	if _request.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
-		status_changed.emit("An update request is already running.")
+	if _busy:
 		return
+	_busy = true
 	_phase = "release"
 	_expected_digest = ""
 	_target_commit = ""
@@ -38,6 +47,7 @@ func refresh() -> void:
 	])
 	if error != OK:
 		_phase = ""
+		_busy = false
 		status_changed.emit("Update check could not start. Check your connection.")
 
 func _installed_commit() -> String:
@@ -51,6 +61,7 @@ func _installed_commit() -> String:
 func _on_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
 		_phase = ""
+		_busy = false
 		if result == HTTPRequest.RESULT_CANT_CONNECT or response_code == 0:
 			status_changed.emit("Offline: GitHub could not be reached. Your current world is unaffected.")
 		else:
@@ -60,6 +71,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if not (parsed is Dictionary):
 			_phase = ""
+			_busy = false
 			status_changed.emit("GitHub returned an invalid update record.")
 			return
 		var release_body := String(parsed.get("body", ""))
@@ -67,16 +79,19 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		var marker_at := release_body.find(marker)
 		if marker_at < 0:
 			_phase = ""
+			_busy = false
 			status_changed.emit("Published update has no commit version. Keeping current game.")
 			return
 		_target_commit = release_body.substr(marker_at + marker.length(), 40).strip_edges()
 		if _target_commit.length() != 40:
 			_phase = ""
+			_busy = false
 			status_changed.emit("Published update version is invalid.")
 			return
 		if _target_commit == _installed_commit():
 			_phase = ""
-			status_changed.emit("You're already on the latest game build. No download needed ✓")
+			_busy = false
+			status_changed.emit("You're already on the latest game build. Auto-check remains active ✓")
 			return
 		var assets: Array = parsed.get("assets", [])
 		var download_url := ""
@@ -87,6 +102,7 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 				break
 		if download_url.is_empty():
 			_phase = ""
+			_busy = false
 			status_changed.emit("No live content pack is published for this build.")
 			return
 		_phase = "download"
@@ -95,16 +111,19 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 		var error := _request.request(download_url, ["Accept: application/octet-stream", "Cache-Control: no-cache"])
 		if error != OK:
 			_phase = ""
+			_busy = false
 			status_changed.emit("Content download could not start.")
 		return
 	if _phase == "download":
 		if body.is_empty():
 			_phase = ""
+			_busy = false
 			status_changed.emit("Downloaded content pack was empty.")
 			return
 		var file := FileAccess.open(UPDATE_PATH, FileAccess.WRITE)
 		if file == null:
 			_phase = ""
+			_busy = false
 			status_changed.emit("Cannot save the update pack on this device.")
 			return
 		file.store_buffer(body)
@@ -113,21 +132,25 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 			var actual := FileAccess.get_sha256(UPDATE_PATH)
 			if actual.to_lower() != _expected_digest.trim_prefix("sha256:").to_lower():
 				_phase = ""
+				_busy = false
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(UPDATE_PATH))
 				status_changed.emit("Update verification failed. Existing game was not changed.")
 				return
 		status_changed.emit("Verifying and mounting update…")
 		if not ProjectSettings.load_resource_pack(UPDATE_PATH, true):
 			_phase = ""
+			_busy = false
 			status_changed.emit("Update pack could not be mounted. Existing game was not changed.")
 			return
 		var version_file := FileAccess.open(VERSION_PATH, FileAccess.WRITE)
 		if version_file == null:
 			_phase = ""
+			_busy = false
 			status_changed.emit("Update mounted, but version could not be saved. Refresh may repeat.")
 			return
 		version_file.store_string(_target_commit)
 		version_file.close()
 		_phase = ""
+		_busy = false
 		status_changed.emit("Update loaded ✓ Restarting the game scene…")
 		get_tree().call_deferred("reload_current_scene")
