@@ -102,6 +102,13 @@ func _run() -> void:
 
 	var field := EarthforgeDensityField.new()
 	field.configure(481516, Vector3(0.0, -48.0, 0.0), Vector3i(32, 24, 32))
+	# The cave field must not emit a duplicate copy of the outdoor ground surface.
+	# At an above-ground sample outside the tunnel corridor, density remains solid
+	# (negative), so marching tetrahedra cannot create a floating surface cap.
+	var surface_y := EarthforgeTerrainRegion._height_seed(24.0, 24.0, 481516)
+	var above_surface_local := Vector3(24.0, surface_y + 50.0, 24.0)
+	if field.sample_local(above_surface_local) >= EarthforgeDensityField.ISO_LEVEL:
+		failures += _fail("cave density field leaked into outdoor surface/air")
 	var before := field.export_deltas().size()
 	var changed := field.carve_sphere(Vector3(24.0, 35.0, 24.0), 3.5)
 	if changed <= 0 or field.export_deltas().size() <= before:
