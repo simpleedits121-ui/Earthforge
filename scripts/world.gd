@@ -63,6 +63,11 @@ func _ready() -> void:
 	climate_system.configure(481516, world_day)
 	add_child(climate_system)
 	_load_world_state()
+	var wildlife := preload("res://scripts/wildlife_ecosystem.gd").new()
+	wildlife.name = "WildlifeEcosystem"
+	add_child(wildlife)
+	var world_meta := world_streamer._delta_store.load_world_metadata(_active_world_id())
+	wildlife.configure(world_streamer, player, int(world_meta.get("world_seed", 481516)))
 	_build_hud()
 	_build_performance_governor()
 	_update_sky()
