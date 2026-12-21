@@ -1,0 +1,17 @@
+name: EFE Engine Foundation CI
+on:
+  push:
+    branches: [engine-foundation]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S engine -B engine/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build engine/build --parallel 2
+      - name: Test
+        run: ctest --test-dir engine/build --output-on-failure
