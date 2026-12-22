@@ -603,6 +603,35 @@ func _build_props(parent: Node) -> void:
 		var shrubs := _make_multimesh(EarthforgeGraphicsAssets.canopy_mesh(), EarthforgeGraphicsAssets.foliage_material(), shrub_transforms, shrub_colors)
 		shrubs.name = "Shrubs"
 		parent.add_child(shrubs)
+	_build_prop_collisions(parent, trunk_transforms, rock_transforms)
+
+func _build_prop_collisions(parent: Node, trunks: Array[Transform3D], rocks: Array[Transform3D]) -> void:
+	# MultiMesh instances do not provide per-instance physics. Add cheap primitive
+	# colliders only for tree trunks and rocks; foliage and grass remain non-solid.
+	for transform in trunks:
+		var scale_factor := maxf(0.65, transform.basis.get_scale().x)
+		var body := StaticBody3D.new()
+		body.name = "TreeTrunkCollision"
+		body.position = transform.origin
+		var shape_node := CollisionShape3D.new()
+		var capsule := CapsuleShape3D.new()
+		capsule.radius = 0.25 * scale_factor
+		capsule.height = 3.25 * scale_factor
+		shape_node.shape = capsule
+		body.add_child(shape_node)
+		parent.add_child(body)
+	for transform in rocks:
+		var scale := transform.basis.get_scale()
+		var body := StaticBody3D.new()
+		body.name = "RockCollision"
+		body.position = transform.origin
+		body.rotation = transform.basis.orthonormalized().get_euler()
+		var shape_node := CollisionShape3D.new()
+		var sphere := SphereShape3D.new()
+		sphere.radius = maxf(scale.x, maxf(scale.y, scale.z)) * 0.62
+		shape_node.shape = sphere
+		body.add_child(shape_node)
+		parent.add_child(body)
 
 func _make_multimesh(mesh: Mesh, material: Material, transforms: Array[Transform3D], colors: Array[Color] = [], cast_shadows: bool = true) -> MultiMeshInstance3D:
 	var multi := MultiMesh.new()
