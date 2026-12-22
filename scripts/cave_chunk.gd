@@ -11,8 +11,8 @@ var _request_version := 0
 var _completed_version := -1
 var _pending_data: Dictionary = {}
 
-const SAMPLE_STEP := 4.0
-const COLLISION_STEP := Vector3(8.0, 4.0, 8.0)
+const SAMPLE_STEP := 2.0
+const COLLISION_STEP := Vector3(4.0, 2.0, 4.0)
 const ISO := 0.0
 
 func _process(_delta: float) -> void:
