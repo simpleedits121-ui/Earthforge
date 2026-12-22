@@ -51,6 +51,8 @@ void fragment() {
 	float broad = value_noise(v_world_pos.xz * 0.011 + vec2(31.7, 9.2));
 	float mid = value_noise(v_world_pos.xz * 0.19 + vec2(7.3, 3.1));
 	float fine = value_noise(v_world_pos.xz * 1.85 + vec2(11.7, 5.9));
+	float micro = value_noise(v_world_pos.xz * 4.6 + vec2(19.1, 3.7));
+	float detail = value_noise(v_world_pos.xz * 0.075 + vec2(43.2, 17.8));
 
 	// Rock exposure: steep slopes and exposed high ridges, broken up organically.
 	float slope_rock = smoothstep(rock_slope_start, rock_slope_end, slope + (mid - 0.5) * 0.14);
@@ -62,10 +64,10 @@ void fragment() {
 	float soil_mask = clamp(soil_patch * 0.55 + smoothstep(0.14, 0.34, slope) * 0.65, 0.0, 1.0);
 
 	vec3 grass_mix = mix(grass_deep, grass_sun, smoothstep(0.2, 0.82, broad * 0.6 + macro * 0.4));
-	grass_mix *= 0.84 + fine * 0.30 + (mid - 0.5) * 0.10;
+	grass_mix *= 0.78 + fine * 0.34 + micro * 0.10 + (mid - 0.5) * 0.12;
 
 	vec3 soil = mix(soil_dark, soil_warm, clamp(mid * 0.65 + broad * 0.35, 0.0, 1.0));
-	soil *= 0.84 + fine * 0.30;
+	soil *= 0.78 + fine * 0.34 + micro * 0.10;
 
 	vec3 rock = mix(rock_dark, rock_light, clamp(mid * 0.55 + fine * 0.45, 0.0, 1.0));
 	// Horizontal strata and fracture darkening suggest layered cliff rock.
@@ -73,6 +75,7 @@ void fragment() {
 	float fracture = smoothstep(0.62, 0.92, value_noise(v_world_pos.xy * 0.55 + v_world_pos.zz * 0.7));
 	rock *= 0.84 + strata * 0.26;
 	rock *= 1.0 - fracture * 0.22;
+	rock *= 0.84 + detail * 0.20 + micro * 0.08;
 
 	vec3 albedo = mix(grass_mix, soil, soil_mask * 0.82);
 	albedo = mix(albedo, rock, rock_mask);
@@ -82,6 +85,6 @@ void fragment() {
 	albedo *= 0.93 + fine * 0.11;
 
 	ALBEDO = albedo;
-	ROUGHNESS = mix(0.95, 0.80, rock_mask) - fine * 0.04;
-	SPECULAR = 0.22;
+	ROUGHNESS = clamp(mix(0.96, 0.76, rock_mask) - fine * 0.045 + micro * 0.025, 0.68, 1.0);
+	SPECULAR = mix(0.16, 0.28, rock_mask);
 }
