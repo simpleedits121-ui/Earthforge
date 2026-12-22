@@ -9,7 +9,7 @@ const JUMP_VELOCITY := 5.0
 const SPRINT_SPEED := 9.0
 const STAMINA_DRAIN := 22.0
 const STAMINA_RECOVERY := 14.0
-const CAMERA_DEFAULT_OFFSET := Vector3(0.0, 1.10, 5.8)
+const CAMERA_DEFAULT_OFFSET := Vector3.ZERO
 const WORLD_SNAPSHOT_EXPORTER = preload("res://scripts/world_snapshot_exporter.gd")
 
 var player: CharacterBody3D
@@ -393,6 +393,14 @@ func _apply_quality_tier(tier: int, _label: String) -> void:
 	sun.shadow_enabled = quality_shadow_enabled
 	sun.directional_shadow_max_distance = float(settings["shadow_distance"])
 	get_viewport().scaling_3d_scale = float(settings["render_scale"])
+	# Screen-space effects are tier-gated so the mobile profile remains lightweight.
+	if is_instance_valid(world_environment):
+		world_environment.glow_enabled = tier >= 1
+		world_environment.glow_intensity = 0.28 if tier >= 1 else 0.0
+		world_environment.glow_bloom = 0.035 if tier >= 1 else 0.0
+		world_environment.ssao_enabled = tier >= 2
+		world_environment.ssao_radius = 1.1
+		world_environment.ssao_intensity = 1.25
 	if is_instance_valid(world_streamer):
 		world_streamer.set_quality_tier(tier)
 
@@ -426,10 +434,16 @@ func _build_environment() -> void:
 	env.fog_sun_scatter = 0.22
 	env.ssr_enabled = false
 	env.ssil_enabled = false
+	env.ssao_enabled = false
+	env.ssao_radius = 1.1
+	env.ssao_intensity = 1.25
 	env.glow_enabled = false
+	env.glow_intensity = 0.28
+	env.glow_bloom = 0.035
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.06
-	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.10
+	env.adjustment_contrast = 1.08
+	env.adjustment_brightness = 1.015
 	world_env.environment = env
 	world_environment = env
 	add_child(world_env)
@@ -529,7 +543,7 @@ func _build_player() -> void:
 	body_mesh.mesh = capsule_mesh
 	body_mesh.position.y = 0.86
 	body_mesh.material_override = _mat(Color(0.68, 0.39, 0.20))
-	body_mesh.visible = true
+	body_mesh.visible = false
 	player.add_child(body_mesh)
 	camera_yaw = player.rotation.y
 	camera_pivot = Node3D.new()
@@ -544,6 +558,7 @@ func _build_player() -> void:
 	head.mesh = head_mesh
 	head.position = Vector3(0.0, 1.88, 0.0)
 	head.material_override = _mat(Color(0.72, 0.48, 0.34))
+	head.visible = false
 	player.add_child(head)
 	left_leg_pivot = _make_character_limb("LeftLeg", Vector3(-0.19, 0.58, 0.0), 0.52, 0.15, Color(0.18, 0.22, 0.20))
 	right_leg_pivot = _make_character_limb("RightLeg", Vector3(0.19, 0.58, 0.0), 0.52, 0.15, Color(0.18, 0.22, 0.20))
@@ -558,6 +573,11 @@ func _build_player() -> void:
 	equipped_tool_mesh.material_override = _mat(Color(0.42, 0.31, 0.18))
 	equipped_tool_mesh.visible = false
 	right_arm_pivot.add_child(equipped_tool_mesh)
+	# Hide third-person limb meshes and draw lightweight forearms in camera space.
+	for limb in [left_arm_pivot, right_arm_pivot, left_leg_pivot, right_leg_pivot]:
+		for child in limb.get_children():
+			if child is MeshInstance3D:
+				(child as MeshInstance3D).visible = false
 	var pack := MeshInstance3D.new()
 	var pack_mesh := BoxMesh.new()
 	pack_mesh.size = Vector3(0.48, 0.58, 0.22)
@@ -565,12 +585,26 @@ func _build_player() -> void:
 	pack.position = Vector3(0.0, 1.02, 0.27)
 	pack.material_override = _mat(Color(0.16, 0.22, 0.16))
 	player.add_child(pack)
-	camera.position = CAMERA_DEFAULT_OFFSET
-	camera.rotation.x = deg_to_rad(-13.0)
+	camera.position = Vector3.ZERO
+	camera.rotation = Vector3.ZERO
 	camera.current = true
-	camera.fov = 72.0
+	camera.fov = 78.0
+	camera.near = 0.05
 	camera.far = 420.0
 	camera_pivot.add_child(camera)
+	var viewmodel := Node3D.new()
+	viewmodel.name = "FirstPersonArms"
+	camera.add_child(viewmodel)
+	for side in [-1.0, 1.0]:
+		var forearm := MeshInstance3D.new()
+		var arm_mesh := CapsuleMesh.new()
+		arm_mesh.radius = 0.105
+		arm_mesh.height = 0.58
+		forearm.mesh = arm_mesh
+		forearm.position = Vector3(0.31 * side, -0.34, -0.48)
+		forearm.rotation = Vector3(deg_to_rad(-28.0), 0.0, deg_to_rad(-side * 13.0))
+		forearm.material_override = _mat(Color(0.46, 0.27, 0.17))
+		viewmodel.add_child(forearm)
 	add_child(player)
 
 func _make_character_limb(node_name: String, pivot_position: Vector3, limb_length: float, limb_width: float, limb_color: Color) -> Node3D:
@@ -589,23 +623,8 @@ func _make_character_limb(node_name: String, pivot_position: Vector3, limb_lengt
 	return pivot
 
 func _update_camera_collision() -> void:
-	if not is_instance_valid(camera_pivot) or not is_instance_valid(camera) or not is_inside_tree():
-		return
-	var space := get_world_3d().direct_space_state
-	if space == null:
-		return
-	var origin := camera_pivot.global_position
-	var desired_world := camera_pivot.to_global(CAMERA_DEFAULT_OFFSET)
-	var query := PhysicsRayQueryParameters3D.create(origin, desired_world)
-	query.exclude = [player.get_rid()]
-	var hit := space.intersect_ray(query)
-	if hit.is_empty():
-		camera.position = camera.position.lerp(CAMERA_DEFAULT_OFFSET, 0.30)
-	else:
-		var hit_pos: Vector3 = hit["position"]
-		var local_hit := camera_pivot.to_local(hit_pos)
-		var pulled := local_hit.normalized() * maxf(1.2, local_hit.length() - 0.35)
-		camera.position = camera.position.lerp(pulled, 0.55)
+	# First-person camera stays at the eye pivot; third-person collision pullback is disabled.
+	return
 
 func _update_character_locomotion(delta: float) -> void:
 	if not is_instance_valid(left_leg_pivot) or not is_instance_valid(right_leg_pivot):
@@ -1006,21 +1025,30 @@ func _update_sky() -> void:
 	world_environment.tonemap_exposure = lerpf(0.95, 1.05, day_factor)
 
 func _dig_cave() -> void:
-	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
+	if not is_instance_valid(player) or not is_instance_valid(world_streamer) or not is_instance_valid(camera):
 		return
-	var forward := -camera.global_transform.basis.z
-	var surface_target := player.global_position + forward * 3.0
-	var surface_changed := world_streamer.excavate_surface(surface_target, 2.8, 8.0)
-	var cave_changed := world_streamer.connect_surface_to_cave(surface_target, 2.2, 15.0)
-	if surface_changed > 0 and cave_changed > 0:
-		progression.record_event("excavation", 1)
-		hint_label.text = "Surface shaft excavated and connected into the underground density field."
-	elif surface_changed > 0:
-		hint_label.text = "Surface excavated. Terrain edit saved."
-	elif cave_changed > 0:
-		hint_label.text = "Underground density carved."
+	# Target the exact surface under the crosshair. A tap never creates an automatic shaft.
+	var ray_start := camera.global_position
+	var ray_end := ray_start + (-camera.global_transform.basis.z) * 4.5
+	var query := PhysicsRayQueryParameters3D.create(ray_start, ray_end)
+	query.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		hint_label.text = "Aim at soil or a cave wall to dig."
+		return
+	var target: Vector3 = hit["position"]
+	var surface_y := world_streamer.surface_height_at(target)
+	var underground := not is_nan(surface_y) and player.global_position.y < surface_y - 1.5
+	var changed := 0
+	if underground:
+		changed = world_streamer.carve_cave(target, 1.05)
 	else:
-		hint_label.text = "No loaded region here yet. Explore and try again."
+		changed = world_streamer.excavate_surface(target, 1.05, 1.15)
+	if changed > 0:
+		progression.record_event("excavation", 1)
+		hint_label.text = "Underground wall chipped away." if underground else "Soil excavated at the target point."
+	else:
+		hint_label.text = "No editable terrain at that point. Try aiming closer."
 
 func _make_action_button(layer: CanvasLayer, caption: String, _top_left: Vector2, _bottom_right: Vector2, action: Callable) -> Button:
 	var button := Button.new()
