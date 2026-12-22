@@ -393,6 +393,14 @@ func _apply_quality_tier(tier: int, _label: String) -> void:
 	sun.shadow_enabled = quality_shadow_enabled
 	sun.directional_shadow_max_distance = float(settings["shadow_distance"])
 	get_viewport().scaling_3d_scale = float(settings["render_scale"])
+	# Screen-space effects are tier-gated so the mobile profile remains lightweight.
+	if is_instance_valid(world_environment):
+		world_environment.glow_enabled = tier >= 1
+		world_environment.glow_intensity = 0.28 if tier >= 1 else 0.0
+		world_environment.glow_bloom = 0.035 if tier >= 1 else 0.0
+		world_environment.ssao_enabled = tier >= 2
+		world_environment.ssao_radius = 1.1
+		world_environment.ssao_intensity = 1.25
 	if is_instance_valid(world_streamer):
 		world_streamer.set_quality_tier(tier)
 
@@ -426,10 +434,16 @@ func _build_environment() -> void:
 	env.fog_sun_scatter = 0.22
 	env.ssr_enabled = false
 	env.ssil_enabled = false
+	env.ssao_enabled = false
+	env.ssao_radius = 1.1
+	env.ssao_intensity = 1.25
 	env.glow_enabled = false
+	env.glow_intensity = 0.28
+	env.glow_bloom = 0.035
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.06
-	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.10
+	env.adjustment_contrast = 1.08
+	env.adjustment_brightness = 1.015
 	world_env.environment = env
 	world_environment = env
 	add_child(world_env)
@@ -1009,9 +1023,11 @@ func _dig_cave() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(world_streamer):
 		return
 	var forward := -camera.global_transform.basis.z
-	var surface_target := player.global_position + forward * 3.0
-	var surface_changed := world_streamer.excavate_surface(surface_target, 2.8, 8.0)
-	var cave_changed := world_streamer.connect_surface_to_cave(surface_target, 2.2, 15.0)
+	# Keep each tap controlled: the old 8 m depth and 2.8 m radius could
+	# drop the player through a huge opening before collision finished rebuilding.
+	var surface_target := player.global_position + forward * 2.2
+	var surface_changed := world_streamer.excavate_surface(surface_target, 1.55, 2.4)
+	var cave_changed := world_streamer.connect_surface_to_cave(surface_target, 1.45, 15.0)
 	if surface_changed > 0 and cave_changed > 0:
 		progression.record_event("excavation", 1)
 		hint_label.text = "Surface shaft excavated and connected into the underground density field."
