@@ -573,6 +573,11 @@ func _build_player() -> void:
 	equipped_tool_mesh.material_override = _mat(Color(0.42, 0.31, 0.18))
 	equipped_tool_mesh.visible = false
 	right_arm_pivot.add_child(equipped_tool_mesh)
+	# Hide third-person limb meshes and draw lightweight forearms in camera space.
+	for limb in [left_arm_pivot, right_arm_pivot, left_leg_pivot, right_leg_pivot]:
+		for child in limb.get_children():
+			if child is MeshInstance3D:
+				(child as MeshInstance3D).visible = false
 	var pack := MeshInstance3D.new()
 	var pack_mesh := BoxMesh.new()
 	pack_mesh.size = Vector3(0.48, 0.58, 0.22)
@@ -587,6 +592,19 @@ func _build_player() -> void:
 	camera.near = 0.05
 	camera.far = 420.0
 	camera_pivot.add_child(camera)
+	var viewmodel := Node3D.new()
+	viewmodel.name = "FirstPersonArms"
+	camera.add_child(viewmodel)
+	for side in [-1.0, 1.0]:
+		var forearm := MeshInstance3D.new()
+		var arm_mesh := CapsuleMesh.new()
+		arm_mesh.radius = 0.105
+		arm_mesh.height = 0.58
+		forearm.mesh = arm_mesh
+		forearm.position = Vector3(0.31 * side, -0.34, -0.48)
+		forearm.rotation = Vector3(deg_to_rad(-28.0), 0.0, deg_to_rad(-side * 13.0))
+		forearm.material_override = _mat(Color(0.46, 0.27, 0.17))
+		viewmodel.add_child(forearm)
 	add_child(player)
 
 func _make_character_limb(node_name: String, pivot_position: Vector3, limb_length: float, limb_width: float, limb_color: Color) -> Node3D:
